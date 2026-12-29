@@ -1,4 +1,5 @@
-﻿import { useMemo, useRef, useState } from 'react';
+﻿import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, FileUp, Loader2, Upload, X } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 
@@ -17,6 +18,9 @@ export function DocumentUploadModal({ isOpen, mode, onClose }) {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const inputRef = useRef(null);
+  const dialogRef = useRef(null);
+  const triggerRef = useRef(null);
+  const wasOpenRef = useRef(false);
 
   const isNewMenu = mode === 'new';
   const title = isNewMenu ? 'Upload new menu' : 'Append document';
@@ -43,6 +47,86 @@ export function DocumentUploadModal({ isOpen, mode, onClose }) {
     resetState();
     onClose();
   };
+
+  useEffect(() => {
+    if (isOpen && mode) {
+      triggerRef.current = document.activeElement;
+      wasOpenRef.current = true;
+    }
+  }, [isOpen, mode]);
+
+  useEffect(() => {
+    if (!isOpen || !mode) {
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        const trigger = triggerRef.current;
+        if (trigger && typeof trigger.focus === 'function' && trigger.isConnected) {
+          trigger.focus();
+        }
+      }
+      return undefined;
+    }
+
+    const dialog = dialogRef.current;
+    const focusableSelector =
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+    const getFocusables = () => {
+      if (!dialog) return [];
+      return Array.from(dialog.querySelectorAll(focusableSelector)).filter(
+        (el) => !el.hasAttribute('disabled') && el.getAttribute('aria-hidden') !== 'true'
+      );
+    };
+
+    const focusFirst = () => {
+      const focusables = getFocusables();
+      (focusables[0] || dialog)?.focus();
+    };
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (!isSubmitting) {
+          resetState();
+          onClose();
+        }
+        return;
+      }
+
+      if (e.key !== 'Tab' || !dialog) return;
+      const focusables = getFocusables();
+      if (focusables.length === 0) {
+        e.preventDefault();
+        dialog.focus();
+        return;
+      }
+
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+
+      if (e.shiftKey) {
+        if (active === first || !dialog.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const raf = window.requestAnimationFrame(focusFirst);
+    document.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      window.cancelAnimationFrame(raf);
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen, mode, isSubmitting, onClose]);
 
   const handleFileChange = (e) => {
     const selected = Array.from(e.target.files || []);
@@ -119,13 +203,20 @@ export function DocumentUploadModal({ isOpen, mode, onClose }) {
 
   if (!isOpen || !mode) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 animate-fade-in dark:bg-[#050B16]/70">
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 p-4 animate-fade-in dark:bg-[#050B16]/70"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !isSubmitting) handleClose();
+      }}
+    >
       <div
+        ref={dialogRef}
         className="relative w-full max-w-lg rounded-lg border border-[#E2E8F0] bg-white p-6 shadow-[0_20px_48px_rgba(15,23,42,0.18)] dark:border-[#2A3C55] dark:bg-[#152238] dark:shadow-[0_24px_60px_rgba(0,0,0,0.45)]"
         role="dialog"
         aria-modal="true"
         aria-labelledby="upload-modal-title"
+        tabIndex={-1}
       >
         <button
           onClick={handleClose}
@@ -246,6 +337,7 @@ export function DocumentUploadModal({ isOpen, mode, onClose }) {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
