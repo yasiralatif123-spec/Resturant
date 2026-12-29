@@ -1,4 +1,5 @@
-﻿import { NavLink } from 'react-router-dom';
+﻿import { useState } from 'react';
+import { NavLink } from 'react-router-dom';
 import {
   Package,
   Layers,
@@ -9,13 +10,16 @@ import {
   Radio,
   Sun,
   Moon,
+  FileUp,
 } from 'lucide-react';
 import { useOrders } from '../context/useOrders';
 import { useTheme } from '../context/useTheme';
+import { DocumentUploadModal } from './DocumentUploadModal';
 
 export function Navbar() {
   const { counts, loading, fetchOrders, realtimeStatus } = useOrders();
   const { theme, toggleTheme } = useTheme();
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
 
   const navItems = [
     {
@@ -94,6 +98,15 @@ export function Navbar() {
 
           {/* Mobile actions */}
           <div className="flex items-center gap-2 lg:hidden">
+            <button
+              type="button"
+              onClick={() => setIsUploadModalOpen(true)}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#2A3F5F] bg-[#142944] text-slate-300 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 cursor-pointer"
+              title="Upload document"
+              aria-label="Upload document"
+            >
+              <FileUp className="h-4 w-4" />
+            </button>
             <button
               type="button"
               onClick={toggleTheme}
@@ -216,6 +229,15 @@ export function Navbar() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setIsUploadModalOpen(true)}
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[#2A3F5F] bg-[#142944] text-slate-200 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 cursor-pointer"
+                  title="Upload document"
+                  aria-label="Upload document"
+                >
+                  <FileUp className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
                   onClick={() => fetchOrders()}
                   disabled={loading}
                   className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[#2A3F5F] bg-[#142944] text-slate-200 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 disabled:cursor-not-allowed disabled:opacity-70 cursor-pointer"
@@ -233,6 +255,11 @@ export function Navbar() {
           </div>
         </div>
       </div>
+
+      <DocumentUploadModal
+        isOpen={isUploadModalOpen}
+        onClose={() => setIsUploadModalOpen(false)}
+      />
     </aside>
   );
 }

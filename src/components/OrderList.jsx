@@ -46,7 +46,7 @@ function getOrderDate(order) {
   if (!value) return null;
 
   // Handle common DD/MM/YYYY or DD-MM-YYYY formats
-  const dmy = value.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s+.*)?$/);
+  const dmy = value.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})(?:\s+.*)?$/);
   if (dmy) {
     const day = Number(dmy[1]);
     const month = Number(dmy[2]) - 1;
@@ -149,6 +149,14 @@ export function OrderList({ pageStatus, title, subtitle, icon: PageIcon }) {
     // Silent refetch so there's no jarring flicker, but keeps data 100% fresh
     fetchOrders(true);
   }, [pageStatus, fetchOrders]);
+
+  // Auto-refresh fallback so new orders appear without manual reload
+  useEffect(() => {
+    const interval = setInterval(() => {
+      fetchOrders(true);
+    }, 10000);
+    return () => clearInterval(interval);
+  }, [fetchOrders]);
 
   const hasAnyOrderDate = useMemo(() => {
     return orders.some((order) => getOrderDate(order) !== null);
