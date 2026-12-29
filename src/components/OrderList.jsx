@@ -46,7 +46,7 @@ function getOrderDate(order) {
   if (!value) return null;
 
   // Handle common DD/MM/YYYY or DD-MM-YYYY formats
-  const dmy = value.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})(?:\s+.*)?$/);
+  const dmy = value.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:\s+.*)?$/);
   if (dmy) {
     const day = Number(dmy[1]);
     const month = Number(dmy[2]) - 1;
@@ -448,3 +448,4 @@ export function OrderList({ pageStatus, title, subtitle, icon: PageIcon }) {
     </div>
   );
 }
+

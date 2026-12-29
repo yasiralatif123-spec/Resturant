@@ -11,6 +11,9 @@ import {
   Sun,
   Moon,
   FileUp,
+  FilePlus2,
+  Files,
+  X,
 } from 'lucide-react';
 import { useOrders } from '../context/useOrders';
 import { useTheme } from '../context/useTheme';
@@ -19,7 +22,8 @@ import { DocumentUploadModal } from './DocumentUploadModal';
 export function Navbar() {
   const { counts, loading, fetchOrders, realtimeStatus } = useOrders();
   const { theme, toggleTheme } = useTheme();
-  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const [showUploadChooser, setShowUploadChooser] = useState(false);
+  const [uploadMode, setUploadMode] = useState(null);
 
   const navItems = [
     {
@@ -71,6 +75,15 @@ export function Navbar() {
       ? 'bg-amber-400 animate-pulse'
       : 'bg-slate-400';
 
+  const openUploadMode = (mode) => {
+    setUploadMode(mode);
+    setShowUploadChooser(false);
+  };
+
+  const closeUploadModal = () => {
+    setUploadMode(null);
+  };
+
   return (
     <aside className="w-full shrink-0 border-b border-[#1D2F4A] bg-[#102039] text-slate-200 lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-[280px] lg:flex-col lg:border-b-0 lg:border-r">
       <div className="mx-auto flex w-full max-w-7xl flex-col px-4 sm:px-6 lg:h-full lg:max-w-none lg:px-5">
@@ -100,21 +113,21 @@ export function Navbar() {
           <div className="flex items-center gap-2 lg:hidden">
             <button
               type="button"
-              onClick={() => setIsUploadModalOpen(true)}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#2A3F5F] bg-[#142944] text-slate-300 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 cursor-pointer"
-              title="Upload document"
-              aria-label="Upload document"
-            >
-              <FileUp className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
               onClick={toggleTheme}
               className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#2A3F5F] bg-[#142944] text-slate-300 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 cursor-pointer"
               title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
               aria-label="Toggle theme mode"
             >
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowUploadChooser(true)}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#2A3F5F] bg-[#142944] text-slate-300 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 cursor-pointer"
+              title="Upload document"
+              aria-label="Upload document"
+            >
+              <FileUp className="h-4 w-4" />
             </button>
             <button
               type="button"
@@ -229,7 +242,7 @@ export function Navbar() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsUploadModalOpen(true)}
+                  onClick={() => setShowUploadChooser(true)}
                   className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[#2A3F5F] bg-[#142944] text-slate-200 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 cursor-pointer"
                   title="Upload document"
                   aria-label="Upload document"
@@ -256,9 +269,84 @@ export function Navbar() {
         </div>
       </div>
 
+      {/* Upload mode chooser */}
+      {showUploadChooser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 animate-fade-in dark:bg-[#050B16]/70">
+          <div
+            className="w-full max-w-md rounded-lg border border-[#E2E8F0] bg-white p-5 shadow-[0_20px_48px_rgba(15,23,42,0.18)] dark:border-[#2A3C55] dark:bg-[#152238]"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="upload-chooser-title"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#2563EB] dark:text-[#7FB0F8]">
+                  Document upload
+                </p>
+                <h3 id="upload-chooser-title" className="mt-1 text-lg font-semibold tracking-tight text-[#172B4D] dark:text-[#E8EEF6]">
+                  Choose upload option
+                </h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-[#64748B] dark:text-[#9AACBF]">
+                  Append adds documents without changing existing data. New menu clears the Supabase documents table first.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowUploadChooser(false)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#64748B] transition-colors hover:bg-[#F4F7FB] hover:text-[#172B4D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/40 dark:text-[#9AACBF] dark:hover:bg-[#1C2D45] dark:hover:text-[#E8EEF6]"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-5 space-y-3">
+              <button
+                type="button"
+                onClick={() => openUploadMode('append')}
+                className="flex w-full items-start gap-3 rounded-md border border-[#D7E1EE] bg-[#F8FAFC] px-4 py-3.5 text-left transition-colors hover:border-[#93BDF8] hover:bg-[#EFF6FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/40 dark:border-[#2F4460] dark:bg-[#111C2F] dark:hover:border-[#3B82F6]/40 dark:hover:bg-[#172B45]"
+              >
+                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#EFF6FF] text-[#2563EB] dark:bg-[#1A2C44] dark:text-[#7FB0F8]">
+                  <Files className="h-4 w-4" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-[#172B4D] dark:text-[#E8EEF6]">Append</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-[#64748B] dark:text-[#9AACBF]">Add document(s) without removing existing Supabase data.</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openUploadMode('new')}
+                className="flex w-full items-start gap-3 rounded-md border border-amber-200 bg-amber-50/60 px-4 py-3.5 text-left transition-colors hover:border-amber-300 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/30 dark:border-amber-500/20 dark:bg-amber-500/5 dark:hover:bg-amber-500/10"
+              >
+                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
+                  <FilePlus2 className="h-4 w-4" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-[#172B4D] dark:text-[#E8EEF6]">Upload new menu</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-[#64748B] dark:text-[#9AACBF]">Remove all old rows from the documents table, then upload new document(s).</p>
+                </div>
+              </button>
+            </div>
+
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowUploadChooser(false)}
+                className="inline-flex h-9 items-center justify-center rounded-md border border-[#D7E1EE] bg-white px-4 text-sm font-medium text-[#172B4D] transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/40 dark:border-[#2F4460] dark:bg-[#111C2F] dark:text-[#E8EEF6] dark:hover:bg-[#1C2D45]"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <DocumentUploadModal
-        isOpen={isUploadModalOpen}
-        onClose={() => setIsUploadModalOpen(false)}
+        isOpen={Boolean(uploadMode)}
+        mode={uploadMode}
+        onClose={closeUploadModal}
       />
     </aside>
   );
