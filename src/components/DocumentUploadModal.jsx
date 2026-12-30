@@ -13,36 +13,17 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function metadataKeysOf(row) {
-  if (!row || !row.metadata || typeof row.metadata !== 'object' || Array.isArray(row.metadata)) return [];
-  return Object.keys(row.metadata);
-}
-
-function contentPreviewOf(row) {
-  if (!row || typeof row.content !== 'string') return '';
-  const compact = row.content.replace(/\s+/g, ' ').trim();
-  if (compact.length <= 140) return compact;
-  return `${compact.slice(0, 140)}...`;
-}
-
 async function inspectDocuments() {
-  const { data, error, count } = await supabase
+  const { error, count } = await supabase
     .from('documents')
-    .select('id, content, metadata', { count: 'exact' })
-    .limit(5);
+    .select('id', { count: 'exact', head: true });
 
   if (error) {
     throw new Error(error.message || 'Failed to inspect the documents table.');
   }
 
-  const rows = Array.isArray(data) ? data : [];
   return {
-    count: typeof count === 'number' ? count : rows.length,
-    rows: rows.map((row) => ({
-      id: row.id,
-      metadataKeys: metadataKeysOf(row),
-      contentPreview: contentPreviewOf(row),
-    })),
+    count: typeof count === 'number' ? count : 0,
   };
 }
 
@@ -67,7 +48,7 @@ export function DocumentUploadModal({ isOpen, onClose }) {
   const [deleteNotice, setDeleteNotice] = useState('');
   const [view, setView] = useState('upload'); // upload | confirm-delete
   const [confirmChecked, setConfirmChecked] = useState(false);
-  const [inspection, setInspection] = useState({ loading: true, error: '', count: null, rows: [] });
+  const [inspection, setInspection] = useState({ loading: true, error: '', count: null });
 
   const inputRef = useRef(null);
   const dialogRef = useRef(null);
@@ -90,7 +71,7 @@ export function DocumentUploadModal({ isOpen, onClose }) {
     setDeleteNotice('');
     setView('upload');
     setConfirmChecked(false);
-    setInspection({ loading: true, error: '', count: null, rows: [] });
+    setInspection({ loading: true, error: '', count: null });
     if (inputRef.current) inputRef.current.value = '';
   };
 
@@ -104,11 +85,11 @@ export function DocumentUploadModal({ isOpen, onClose }) {
     setInspection((prev) => ({ ...prev, loading: true, error: '' }));
     try {
       const result = await inspectDocuments();
-      setInspection({ loading: false, error: '', count: result.count, rows: result.rows });
+      setInspection({ loading: false, error: '', count: result.count });
       return result;
     } catch (err) {
       const message = err?.message || 'Failed to inspect the documents table.';
-      setInspection({ loading: false, error: message, count: null, rows: [] });
+      setInspection({ loading: false, error: message, count: null });
       return null;
     }
   };
@@ -124,11 +105,11 @@ export function DocumentUploadModal({ isOpen, onClose }) {
       try {
         const result = await inspectDocuments();
         if (cancelled) return;
-        setInspection({ loading: false, error: '', count: result.count, rows: result.rows });
+        setInspection({ loading: false, error: '', count: result.count });
       } catch (err) {
         if (cancelled) return;
         const message = err?.message || 'Failed to inspect the documents table.';
-        setInspection({ loading: false, error: message, count: null, rows: [] });
+        setInspection({ loading: false, error: message, count: null });
       }
     })();
 
@@ -362,7 +343,7 @@ export function DocumentUploadModal({ isOpen, onClose }) {
   if (!isOpen) return null;
 
   const isConfirmView = view === 'confirm-delete';
-  const deleteConfirmedReady = confirmChecked && !inspection.loading && !inspection.error;
+  const deleteConfirmedReady = confirmChecked && !isDeleting;
   const showDeletedWarning =
     menuDeletedThisSession ||
     (inspection.count === 0 && (() => {
@@ -419,11 +400,11 @@ export function DocumentUploadModal({ isOpen, onClose }) {
             <h3 id="upload-modal-title" className="mt-1 text-lg font-semibold tracking-tight text-[#172B4D] dark:text-[#E8EEF6]">
               {isConfirmView ? 'Delete all existing menu data?' : 'Upload Menu'}
             </h3>
-            <p className="mt-1.5 text-sm leading-relaxed text-[#64748B] dark:text-[#9AACBF]">
-              {isConfirmView
-                ? 'This will permanently remove all rows from the Supabase "documents" table for this restaurant. This cannot be undone. Only do this if the table contains menu data and you are ready to upload a replacement.'
-                : 'Uploaded document(s) are sent to n8n and added to Supabase without changing existing menu data. To replace the entire menu, delete the existing menu first, then upload the new one.'}
-            </p>
+            {!isConfirmView && (
+              <p className="mt-1.5 text-sm leading-relaxed text-[#64748B] dark:text-[#9AACBF]">
+                Uploaded document(s) are sent to n8n and added to Supabase without changing existing menu data. To replace the entire menu, delete the existing menu first, then upload the new one.
+              </p>
+            )}
           </div>
         </div>
 
@@ -436,61 +417,6 @@ export function DocumentUploadModal({ isOpen, onClose }) {
               </p>
             </div>
 
-            <div className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-3 dark:border-[#2A3C55] dark:bg-[#111C2F]">
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-xs font-semibold uppercase tracking-[0.1em] text-[#64748B] dark:text-[#9AACBF]">
-                  Pre-delete inspection
-                </p>
-                {inspection.loading && (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[#64748B] dark:text-[#9AACBF]">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Checking...
-                  </span>
-                )}
-              </div>
-
-              {inspection.error && (
-                <div className="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-200">
-                  Could not inspect documents: {inspection.error}. Deletion is blocked until inspection succeeds.
-                </div>
-              )}
-
-              {!inspection.loading && !inspection.error && (
-                <div className="mt-3 space-y-3">
-                  <p className="text-sm text-[#172B4D] dark:text-[#E8EEF6]">
-                    Rows in <span className="font-semibold">documents</span>:{' '}
-                    <span className="font-semibold tabular-nums">{inspection.count ?? 0}</span>
-                  </p>
-
-                  {inspection.rows.length > 0 ? (
-                    <div className="space-y-2">
-                      <p className="text-xs text-[#64748B] dark:text-[#9AACBF]">
-                        Sample rows (metadata keys and content excerpt only; embeddings are not shown):
-                      </p>
-                      <ul className="space-y-2">
-                        {inspection.rows.map((row) => (
-                          <li key={String(row.id)} className="rounded border border-[#E2E8F0] bg-white px-2.5 py-2 dark:border-[#2A3C55] dark:bg-[#152238]">
-                            <p className="text-[11px] font-medium text-[#475569] dark:text-[#CBD7E6]">
-                              ID: <span className="tabular-nums">{String(row.id)}</span>
-                            </p>
-                            <p className="mt-1 text-[11px] text-[#64748B] dark:text-[#9AACBF]">
-                              Metadata keys: {row.metadataKeys.length > 0 ? row.metadataKeys.join(', ') : '(none)'}
-                            </p>
-                            <p className="mt-1 text-[11px] leading-relaxed text-[#64748B] dark:text-[#9AACBF]">
-                              Content: {row.contentPreview || '(empty)'}
-                            </p>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-[#64748B] dark:text-[#9AACBF]">
-                      No rows found. Deleting is still safe, but there is no existing menu to replace.
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
 
             <label className="flex items-start gap-3 rounded-md border border-[#E2E8F0] bg-white px-3 py-3 text-sm text-[#334155] dark:border-[#2A3C55] dark:bg-[#111C2F] dark:text-[#D5DFEA]">
               <input
@@ -677,5 +603,6 @@ export function DocumentUploadModal({ isOpen, onClose }) {
     document.body
   );
 }
+
 
 
