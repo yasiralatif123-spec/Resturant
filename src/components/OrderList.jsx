@@ -13,8 +13,6 @@ import { useOrders } from '../context/useOrders';
 import { OrderCard } from './OrderCard';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
-const PAGE_SIZE = 20;
-
 const DATE_FILTERS = [
   { value: 'today', label: 'Today' },
   { value: 'tomorrow', label: 'Tomorrow' },
@@ -160,7 +158,7 @@ function buildPageNumbers(currentPage, totalPages) {
 }
 
 export function OrderList({ pageStatus, title, subtitle, icon: PageIcon }) {
-  const { orders, loading, error, fetchOrdersPage, fetchStatusCounts, deleteOrder, newOrderIds, pageTotalCount } = useOrders();
+  const { orders, loading, error, fetchOrdersPage, fetchStatusCounts, deleteOrder, newOrderIds, pageTotalCount, pageSize: PAGE_SIZE = 10 } = useOrders();
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [orderToDelete, setOrderToDelete] = useState(null);
@@ -212,7 +210,7 @@ export function OrderList({ pageStatus, title, subtitle, icon: PageIcon }) {
     return () => {
       cancelled = true;
     };
-  }, [pageStatus, page, debouncedSearch, fetchOrdersPage]);
+  }, [pageStatus, page, debouncedSearch, fetchOrdersPage, PAGE_SIZE]);
 
 
 
@@ -225,7 +223,7 @@ export function OrderList({ pageStatus, title, subtitle, icon: PageIcon }) {
       return () => clearTimeout(t);
     }
     return undefined;
-  }, [pageTotalCount, page]);
+  }, [pageTotalCount, page, PAGE_SIZE]);
 
   // 10-second bounded polling is handled in OrdersContext for the active page.
 
@@ -433,7 +431,7 @@ export function OrderList({ pageStatus, title, subtitle, icon: PageIcon }) {
       )}
 
       {loading && orders.length === 0 ? (
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 items-start gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {[0, 1, 2].map((i) => (
             <div key={i} className="rounded-lg border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-[#24364F] dark:bg-[#152238]">
               <div className="flex items-center justify-between gap-3 border-b border-[#EDF2F7] pb-4 dark:border-[#24364F]">
@@ -490,7 +488,7 @@ export function OrderList({ pageStatus, title, subtitle, icon: PageIcon }) {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 items-start gap-5 sm:grid-cols-2 xl:grid-cols-3">
             {filteredOrders.map((order) => (
               <OrderCard
                 key={order.id}

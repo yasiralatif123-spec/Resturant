@@ -1,4 +1,5 @@
-﻿import {
+﻿import { useLayoutEffect, useRef, useState } from 'react';
+import {
   User,
   Phone,
   MapPin,
@@ -19,6 +20,9 @@ export function OrderCard({ order, currentPage, onRequestDelete, isNew = false }
   const mutation = mutatingOrderIds?.[order.id];
   const isMutating = Boolean(mutation);
   const isDeleting = mutation?.type === 'delete';
+  const [showFullOrder, setShowFullOrder] = useState(false);
+  const [orderOverflows, setOrderOverflows] = useState(false);
+  const orderTextRef = useRef(null);
 
   const name = order['Name'] || order['name'] || 'Unnamed Customer';
   const phone = order['Phone number'] || order['phone number'] || order['Phone'] || 'No phone provided';
@@ -64,8 +68,14 @@ export function OrderCard({ order, currentPage, onRequestDelete, isNew = false }
 
   const status = statusConfig[currentStatus] || statusConfig.pending;
 
+  useLayoutEffect(() => {
+    const el = orderTextRef.current;
+    if (!el || showFullOrder) return;
+    setOrderOverflows(el.scrollHeight > el.clientHeight + 1);
+  }, [formattedOrder, showFullOrder]);
+
   return (
-    <article className={`group flex h-full flex-col rounded-lg border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-150 ease-out hover:-translate-y-0.5 hover:shadow-[0_6px_16px_rgba(15,23,42,0.08)] dark:shadow-none ${
+    <article className={`group flex flex-col rounded-lg border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-150 ease-out hover:-translate-y-0.5 hover:shadow-[0_6px_16px_rgba(15,23,42,0.08)] dark:shadow-none ${
       isNew
         ? 'border-[#93BDF8] bg-[#F7FAFF] ring-1 ring-[#BFDBFE] dark:border-[#3B82F6]/40 dark:bg-[#162844] dark:ring-[#3B82F6]/20'
         : 'border-[#E2E8F0] bg-white dark:border-[#24364F] dark:bg-[#152238] dark:hover:border-[#345173]'
@@ -172,11 +182,23 @@ export function OrderCard({ order, currentPage, onRequestDelete, isNew = false }
               Order
             </p>
             <p
-              className="mt-0.5 line-clamp-2 text-[13px] leading-relaxed text-[#334155] dark:text-[#D5DFEA]"
+              ref={orderTextRef}
+              className={`mt-0.5 text-[13px] leading-relaxed text-[#334155] dark:text-[#D5DFEA] ${showFullOrder ? '' : 'line-clamp-1'}`}
               title={formattedOrder || 'No order details'}
             >
               {formattedOrder || <span className="italic text-[#94A3B8] dark:text-[#7F93A8]">No order details</span>}
             </p>
+            {formattedOrder && (
+              <button
+                type="button"
+                onClick={() => setShowFullOrder((v) => !v)}
+                aria-hidden={!(orderOverflows || showFullOrder)}
+                tabIndex={orderOverflows || showFullOrder ? 0 : -1}
+                className={`mt-1 text-[11px] font-semibold text-[#2563EB] transition-colors hover:text-[#1D4ED8] dark:text-[#7FB0F8] dark:hover:text-[#93C5FD] ${orderOverflows || showFullOrder ? '' : 'invisible pointer-events-none'}`}
+              >
+                {showFullOrder ? 'Show less' : 'Show more'}
+              </button>
+            )}
           </div>
         </div>
 
@@ -287,3 +309,4 @@ export function OrderCard({ order, currentPage, onRequestDelete, isNew = false }
     </article>
   );
 }
+

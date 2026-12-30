@@ -3,7 +3,7 @@ import { supabase, TABLE_NAME } from '../supabaseClient';
 import { OrdersContext } from './ordersContextInstance';
 
 const SOUND_PREF_KEY = 'order-alert-sound-enabled';
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 10;
 const STATUS_VALUES = ['pending', 'preparing', 'confirmed', 'cancelled'];
 
 function getInitialSoundEnabled() {
@@ -56,17 +56,18 @@ function normalizeStatus(status) {
 }
 
 function sortByDisplaySeq(list) {
+  // Newest first (top-left = newest). display_seq is permanent ascending; DESC shows newest first.
   return [...(list || [])].sort((a, b) => {
     const aSeq = Number(a?.display_seq);
     const bSeq = Number(b?.display_seq);
     const aHas = Number.isFinite(aSeq);
     const bHas = Number.isFinite(bSeq);
-    if (aHas && bHas && aSeq !== bSeq) return aSeq - bSeq;
+    if (aHas && bHas && aSeq !== bSeq) return bSeq - aSeq;
     if (aHas && !bHas) return -1;
     if (!aHas && bHas) return 1;
     const aId = Number(a?.id);
     const bId = Number(b?.id);
-    if (Number.isFinite(aId) && Number.isFinite(bId)) return aId - bId;
+    if (Number.isFinite(aId) && Number.isFinite(bId)) return bId - aId;
     return 0;
   });
 }
@@ -144,6 +145,8 @@ export function OrdersProvider({ children }) {
   const loadingSeqRef = useRef(0);
   const mountedRef = useRef(true);
   const countsRefreshTimerRef = useRef(null);
+  const realtimeRefreshTimerRef = useRef(null);
+  const lastNotifyToastAtRef = useRef(0);
 
   useEffect(() => {
     pageOrdersRef.current = pageOrders;
@@ -159,6 +162,9 @@ export function OrdersProvider({ children }) {
       mountedRef.current = false;
       if (countsRefreshTimerRef.current) {
         clearTimeout(countsRefreshTimerRef.current);
+      }
+      if (realtimeRefreshTimerRef.current) {
+        clearTimeout(realtimeRefreshTimerRef.current);
       }
     };
   }, []);
@@ -221,16 +227,18 @@ export function OrdersProvider({ children }) {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     if (Notification.permission !== 'granted') return;
 
+    const isBatch = Boolean(order?.__batch);
     const name = order?.['Name'] || order?.['name'] || 'Customer';
     const quantity = order?.['Quantity'] ?? order?.['quantity'] ?? order?.['Qty'] ?? order?.['qty'] ?? order?.['Amount'] ?? order?.['amount'] ?? order?.['Items'] ?? order?.['items'] ?? '';
     const id = order?.id ?? '?';
-    const bodyParts = [`Customer: ${name}`];
-    if (String(quantity).trim()) bodyParts.push(`Qty: ${String(quantity).trim()}`);
+    const title = isBatch ? `${order.count || ''} new orders`.trim() : `New order #${id}`;
+    const bodyParts = isBatch ? [String(order.message || 'New orders received')] : [`Customer: ${name}`];
+    if (!isBatch && String(quantity).trim()) bodyParts.push(`Qty: ${String(quantity).trim()}`);
 
     try {
-      const notification = new Notification(`New order #${id}`, {
-        body: bodyParts.join(' â€¢ '),
-        tag: `order-${id}`,
+      const notification = new Notification(title, {
+        body: bodyParts.join(' • '),
+        tag: isBatch ? `orders-batch-${Date.now()}` : `order-${id}`,
       });
       notification.onclick = () => {
         try {
@@ -254,15 +262,13 @@ export function OrdersProvider({ children }) {
 
     if (freshOrders.length === 0) return;
 
+    const newlyNotified = [];
     for (const order of freshOrders) {
       const id = order.id;
       seenOrderIdsRef.current.add(id);
       if (!notifiedOrderIdsRef.current.has(id)) {
         notifiedOrderIdsRef.current.add(id);
-        if (soundEnabledRef.current) {
-          playBeep(audioCtxRef);
-        }
-        notifyBrowserForOrder(order);
+        newlyNotified.push(order);
       }
     }
 
@@ -275,11 +281,24 @@ export function OrdersProvider({ children }) {
       return next;
     });
 
-    if (freshOrders.length === 1) {
-      const only = freshOrders[0];
+    if (newlyNotified.length === 0) return;
+
+    if (soundEnabledRef.current) {
+      playBeep(audioCtxRef);
+    }
+
+    // Single browser notification/toast to avoid storms on bulk inserts.
+    if (newlyNotified.length === 1) {
+      const only = newlyNotified[0];
+      notifyBrowserForOrder(only);
       showToast(`New order received from ${only['Name'] || only['name'] || 'Customer'}!`, 'info');
     } else {
-      showToast(`${freshOrders.length} new orders received.`, 'info');
+      notifyBrowserForOrder({
+        __batch: true,
+        count: newlyNotified.length,
+        message: `${newlyNotified.length} new orders received.`,
+      });
+      showToast(`${newlyNotified.length} new orders received.`, 'info');
     }
   }, [notifyBrowserForOrder, showToast]);
 
@@ -425,7 +444,7 @@ export function OrdersProvider({ children }) {
           .from(TABLE_NAME)
           .select('*', { count: 'exact' })
           .eq('status', normalizedStatus)
-          .order(orderColumn, { ascending: true });
+          .order(orderColumn, { ascending: false });
         if (orFilter) q = q.or(orFilter);
         return q.range(from, to);
       };
@@ -442,20 +461,23 @@ export function OrdersProvider({ children }) {
       const total = typeof count === 'number' ? count : rows.length;
       const totalPages = Math.max(1, Math.ceil(total / safePageSize));
 
-      // Baseline: only first successful full/non-silent page load establishes notification baseline.
-      // Silent bounded polls must not set baseline. (H-2 fix preserved)
+      // Baseline/notification rules (H-2 preserved):
+      // - Silent/bounded fetches must NOT establish baseline.
+      // - First successful non-silent fetch establishes baseline and marks existing rows seen.
+      // - After baseline, only silent/background refreshes may notify for genuinely new rows.
+      // - Non-silent navigation/refresh only marks rows seen to avoid false notifications.
       if (!initialLoadDoneRef.current) {
         markOrdersSeen(rows);
-        // Do not set initialLoadDoneRef here for silent polls; but a page fetch is the primary
-        // data load path now. We set baseline only when this is a non-silent initial/baseline fetch.
         if (!isSilent) {
           initialLoadDoneRef.current = true;
         }
-      } else {
+      } else if (isSilent) {
         notifyForFreshOrders(rows);
+      } else {
+        markOrdersSeen(rows);
       }
 
-      setPageOrders(sortByDisplaySeq(rows));
+      setPageOrders(mergePageRows(rows));
       setPageTotalCount(total);
 
       // If page is out of bounds (e.g. last item deleted), caller can refetch with clamped page.
@@ -472,7 +494,18 @@ export function OrdersProvider({ children }) {
         setLoading(false);
       }
     }
-  }, [markOrdersSeen, notifyForFreshOrders, showToast]);
+  }, [markOrdersSeen, mergePageRows, notifyForFreshOrders, showToast]);
+
+  const scheduleActivePageRefresh = useCallback(() => {
+    if (realtimeRefreshTimerRef.current) clearTimeout(realtimeRefreshTimerRef.current);
+    realtimeRefreshTimerRef.current = setTimeout(() => {
+      const q = activePageQueryRef.current;
+      void fetchOrdersPage({ ...q, isSilent: true });
+      void fetchStatusCounts().catch((err) => {
+        console.error('Failed to refresh status counts:', err);
+      });
+    }, 250);
+  }, [fetchOrdersPage, fetchStatusCounts]);
 
   // Compatibility wrapper for existing callers.
   const fetchOrders = useCallback(async (isSilent = false, options = {}) => {
@@ -493,53 +526,33 @@ export function OrdersProvider({ children }) {
     return result;
   }, [fetchOrdersPage, fetchStatusCounts]);
 
-  // Silent 10s poll: refresh current page only (bounded to 20 rows) + counts.
+  // Silent 10s poll: refresh active page + status counts (same cycle as cards and sidebar totals).
   useEffect(() => {
     const interval = setInterval(() => {
       const q = activePageQueryRef.current;
-      const seq = ++pageDataSeqRef.current;
-      (async () => {
-        try {
-          const orFilter = buildSearchOrFilter(q.search);
-          const { from, to } = getRange(q.page, q.pageSize);
-          const runQuery = (orderColumn) => {
-            let qq = supabase
-              .from(TABLE_NAME)
-              .select('*', { count: 'exact' })
-              .eq('status', normalizeStatus(q.pageStatus))
-              .order(orderColumn, { ascending: true });
-            if (orFilter) qq = qq.or(orFilter);
-            return qq.range(from, to);
-          };
-
-          let { data, error: pollErr, count } = await runQuery('display_seq');
-          if (pollErr && /display_seq/i.test(pollErr.message || '')) {
-            ({ data, error: pollErr, count } = await runQuery('id'));
-          }
-          if (pollErr) throw pollErr;
-          if (!mountedRef.current || seq !== pageDataSeqRef.current) return;
-
-          const rows = data || [];
-          const total = typeof count === 'number' ? count : rows.length;
-
-          // H-2 baseline rule: bounded/silent poll must NOT establish baseline.
-          if (initialLoadDoneRef.current) {
-            notifyForFreshOrders(rows);
-          } else {
-            markOrdersSeen(rows);
-          }
-
-          setPageOrders(mergePageRows(rows));
-          setPageTotalCount(total);
-        } catch (err) {
-          if (!mountedRef.current || seq !== pageDataSeqRef.current) return;
-          console.error('Polling error:', err);
-        }
-      })();
+      void fetchOrdersPage({ ...q, isSilent: true });
+      void fetchStatusCounts().catch((err) => {
+        console.error('Failed to refresh status counts:', err);
+      });
     }, 10000);
 
     return () => clearInterval(interval);
-  }, [markOrdersSeen, mergePageRows, notifyForFreshOrders]);
+  }, [fetchOrdersPage, fetchStatusCounts]);
+
+  // Refresh immediately when tab becomes visible (automatic, no manual browser refresh).
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      const q = activePageQueryRef.current;
+      void fetchOrdersPage({ ...q, isSilent: true });
+      void fetchStatusCounts().catch((err) => {
+        console.error('Failed to refresh status counts:', err);
+      });
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [fetchOrdersPage, fetchStatusCounts]);
 
   // Initial counts load (no full-table row fetch).
   useEffect(() => {
@@ -570,41 +583,27 @@ export function OrdersProvider({ children }) {
             }
 
             scheduleCountsRefresh();
-
-            const q = activePageQueryRef.current;
-            const matchesStatus = normalizeStatus(newOrder?.status) === normalizeStatus(q.pageStatus);
-            const matchesSearch = !q.search || buildSearchOrFilter(q.search) === null
-              ? true
-              : (() => {
-                  const s = q.search.toLowerCase();
-                  const name = String(newOrder?.Name || newOrder?.name || '').toLowerCase();
-                  const phone = String(newOrder?.['Phone number'] || newOrder?.['phone number'] || newOrder?.Phone || '').toLowerCase();
-                  const address = String(newOrder?.Address || newOrder?.address || '').toLowerCase();
-                  const orderDesc = String(newOrder?.Order ?? newOrder?.order ?? '').toLowerCase();
-                  const id = String(newOrder?.id ?? '');
-                  const seq = String(newOrder?.display_seq ?? '');
-                  return name.includes(s) || phone.includes(s) || address.includes(s) || orderDesc.includes(s) || id.includes(s) || seq.includes(s);
-                })();
-
-            // Do NOT blindly insert into current page. Refetch current page only when needed.
-            if (matchesStatus && matchesSearch) {
-              // New orders get highest display_seq and belong to next/last page.
-              // Refresh only if user is on last page or counts indicate it may belong.
-              const qNow = activePageQueryRef.current;
-              const { page, pageSize } = getRange(qNow.page, qNow.pageSize);
-              // If on a page that could contain the last slot, refetch; also cheap to refetch when viewing same status.
-              // To avoid shifting existing items, we do a server refetch of the current page.
-              void fetchOrdersPage({ ...qNow, page, pageSize, isSilent: true });
-            }
+            // Reconcile active page on any page/status (DESC puts newest on page 1; other pages shift).
+            scheduleActivePageRefresh();
 
             if (!initialLoadDoneRef.current) return;
             if (newOrderId !== undefined && newOrderId !== null && notifiedOrderIdsRef.current.has(newOrderId)) return;
             if (newOrderId !== undefined && newOrderId !== null) notifiedOrderIdsRef.current.add(newOrderId);
 
-            setNewOrderIds((prev) => ({ ...prev, [newOrderId]: Date.now() }));
-            if (soundEnabledRef.current) playBeep(audioCtxRef);
-            notifyBrowserForOrder(newOrder);
-            showToast(`New order received from ${newOrder?.['Name'] || newOrder?.['name'] || 'Customer'}!`, 'info');
+            if (newOrderId !== undefined && newOrderId !== null) {
+              setNewOrderIds((prev) => ({ ...prev, [newOrderId]: Date.now() }));
+            }
+
+            const now = Date.now();
+            const shouldEmitAlert = now - lastNotifyToastAtRef.current > 1500;
+            if (shouldEmitAlert) {
+              lastNotifyToastAtRef.current = now;
+              if (soundEnabledRef.current) playBeep(audioCtxRef);
+              notifyBrowserForOrder(newOrder);
+              showToast(`New order received from ${newOrder?.['Name'] || newOrder?.['name'] || 'Customer'}!`, 'info');
+            } else if (soundEnabledRef.current) {
+              // Avoid toast storm during bulk inserts; keep a subtle sound only occasionally.
+            }
           } else if (payload.eventType === 'UPDATE') {
             const updated = payload.new;
             const updatedId = updated?.id;
@@ -662,7 +661,7 @@ export function OrdersProvider({ children }) {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [fetchOrdersPage, notifyBrowserForOrder, scheduleCountsRefresh, showToast]);
+  }, [fetchOrdersPage, notifyBrowserForOrder, scheduleActivePageRefresh, scheduleCountsRefresh, showToast]);
 
   // Auto-clear NEW badges after 2 minutes
   useEffect(() => {
