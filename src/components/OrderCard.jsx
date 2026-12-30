@@ -61,7 +61,7 @@ export function OrderCard({ order, currentPage, onRequestDelete, isNew = false }
   const status = statusConfig[currentStatus] || statusConfig.pending;
 
   return (
-    <article className={`group flex h-full flex-col rounded-lg border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-200 hover:shadow-[0_4px_12px_rgba(15,23,42,0.06)] dark:shadow-none ${
+    <article className={`group flex h-full flex-col rounded-lg border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-150 ease-out hover:-translate-y-0.5 hover:shadow-[0_6px_16px_rgba(15,23,42,0.08)] dark:shadow-none ${
       isNew
         ? 'border-[#93BDF8] bg-[#F7FAFF] ring-1 ring-[#BFDBFE] dark:border-[#3B82F6]/40 dark:bg-[#162844] dark:ring-[#3B82F6]/20'
         : 'border-[#E2E8F0] bg-white dark:border-[#24364F] dark:bg-[#152238] dark:hover:border-[#345173]'

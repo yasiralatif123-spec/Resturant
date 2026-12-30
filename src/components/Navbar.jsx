@@ -8,8 +8,6 @@ import {
   ChefHat,
   CheckCircle2,
   XCircle,
-  RefreshCw,
-  Radio,
   Sun,
   Moon,
   FileUp,
@@ -26,7 +24,7 @@ import { DocumentUploadModal } from './DocumentUploadModal';
 import { supabase } from '../supabaseClient';
 
 export function Navbar() {
-  const { counts, loading, fetchOrders, realtimeStatus, soundEnabled, toggleSound } = useOrders();
+  const { counts, realtimeStatus, soundEnabled, toggleSound } = useOrders();
   const { theme, toggleTheme } = useTheme();
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -252,8 +250,9 @@ export function Navbar() {
               type="button"
               onClick={toggleTheme}
               className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#2A3F5F] bg-[#142944] text-slate-300 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 cursor-pointer"
-              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              aria-label="Toggle theme mode"
+              data-tooltip={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+              data-tooltip-pos="bottom"
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             >
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
@@ -261,8 +260,9 @@ export function Navbar() {
               type="button"
               onClick={openUploadChooser}
               className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#2A3F5F] bg-[#142944] text-slate-300 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 cursor-pointer"
-              title="Upload document"
-              aria-label="Upload document"
+              data-tooltip="Upload menu"
+              data-tooltip-pos="bottom"
+              aria-label="Upload menu"
             >
               <FileUp className="h-4 w-4" />
             </button>
@@ -274,7 +274,8 @@ export function Navbar() {
                   ? 'border-[#3B82F6]/40 bg-[#1A3252] text-[#93C5FD]'
                   : 'border-[#2A3F5F] bg-[#142944] text-slate-300 hover:bg-[#1A3252] hover:text-white'
               }`}
-              title={soundEnabled ? 'Mute new order alerts' : 'Enable new order alerts'}
+              data-tooltip={soundEnabled ? 'Mute alerts' : 'Enable alerts'}
+              data-tooltip-pos="bottom"
               aria-label={soundEnabled ? 'Mute new order alerts' : 'Enable new order alerts'}
               aria-pressed={soundEnabled}
             >
@@ -282,20 +283,11 @@ export function Navbar() {
             </button>
             <button
               type="button"
-              onClick={() => fetchOrders()}
-              disabled={loading}
-              className="inline-flex h-9 items-center gap-2 rounded-md border border-[#2A3F5F] bg-[#142944] px-3 text-xs font-medium text-slate-200 transition-colors hover:bg-[#1A3252] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 disabled:cursor-not-allowed disabled:opacity-70 cursor-pointer"
-              title="Refresh orders from Supabase"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-[#60A5FA]' : ''}`} />
-              <span className="hidden sm:inline">Refresh</span>
-            </button>
-            <button
-              type="button"
               onClick={handleLogout}
               disabled={loggingOut}
               className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#2A3F5F] bg-[#142944] text-slate-300 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 disabled:cursor-not-allowed disabled:opacity-70 cursor-pointer"
-              title="Sign out"
+              data-tooltip="Sign out"
+              data-tooltip-pos="bottom"
               aria-label="Sign out"
             >
               <LogOut className="h-4 w-4" />
@@ -391,23 +383,22 @@ export function Navbar() {
           {/* Desktop bottom actions */}
           <div className="mt-auto hidden pt-6 lg:block">
             <div className="space-y-3 border-t border-[#1D2F4A] pt-4">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={toggleTheme}
-                  className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-md border border-[#2A3F5F] bg-[#142944] px-3 text-sm font-medium text-slate-200 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 cursor-pointer"
-                  title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-                  aria-label="Toggle theme mode"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[#2A3F5F] bg-[#142944] text-slate-200 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 cursor-pointer"
+                  data-tooltip={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+                  aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
                 >
                   {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-slate-300" />}
-                  <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={openUploadChooser}
                   className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[#2A3F5F] bg-[#142944] text-slate-200 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 cursor-pointer"
-                  title="Upload document"
-                  aria-label="Upload document"
+                  data-tooltip="Upload menu"
+                  aria-label="Upload menu"
                 >
                   <FileUp className="h-4 w-4" />
                 </button>
@@ -419,37 +410,24 @@ export function Navbar() {
                       ? 'border-[#3B82F6]/40 bg-[#1A3252] text-[#93C5FD]'
                       : 'border-[#2A3F5F] bg-[#142944] text-slate-200 hover:bg-[#1A3252] hover:text-white'
                   }`}
-                  title={soundEnabled ? 'Mute new order alerts' : 'Enable new order alerts'}
+                  data-tooltip={soundEnabled ? 'Mute alerts' : 'Enable alerts'}
                   aria-label={soundEnabled ? 'Mute new order alerts' : 'Enable new order alerts'}
                   aria-pressed={soundEnabled}
                 >
                   {soundEnabled ? <Bell className="h-4 w-4" /> : <BellOff className="h-4 w-4" />}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => fetchOrders()}
-                  disabled={loading}
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[#2A3F5F] bg-[#142944] text-slate-200 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 disabled:cursor-not-allowed disabled:opacity-70 cursor-pointer"
-                  title="Refresh orders from Supabase"
-                  aria-label="Refresh orders"
-                >
-                  <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-[#60A5FA]' : ''}`} />
-                </button>
-                <button
+                                <button
                   type="button"
                   onClick={handleLogout}
                   disabled={loggingOut}
                   className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[#2A3F5F] bg-[#142944] text-slate-200 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 disabled:cursor-not-allowed disabled:opacity-70 cursor-pointer"
-                  title="Sign out"
+                  data-tooltip="Sign out"
                   aria-label="Sign out"
                 >
                   <LogOut className="h-4 w-4" />
                 </button>
               </div>
-              <div className="flex items-center gap-2 px-1 text-[11px] text-slate-400">
-                <Radio className={`h-3.5 w-3.5 ${realtimeStatus === 'connected' ? 'text-emerald-400' : realtimeStatus === 'connecting' ? 'text-amber-400' : 'text-slate-500'}`} />
-                <span>Supabase realtime: {realtimeLabel.toLowerCase()}</span>
-              </div>
+
             </div>
           </div>
         </div>
