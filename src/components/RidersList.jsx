@@ -53,7 +53,7 @@ export function RidersList() {
       setRiders(data || []);
     } catch (err) {
       console.error('Error fetching riders:', err);
-      setError(err?.message || 'Failed to fetch riders from Supabase.');
+      setError(err?.message || 'Could not load riders. Please try again.');
     } finally {
       if (!silent) setLoading(false);
     }
@@ -78,7 +78,7 @@ export function RidersList() {
         if (!ignore) setRiders(data || []);
       } catch (err) {
         console.error('Error fetching riders:', err);
-        if (!ignore) setError(err?.message || 'Failed to fetch riders from Supabase.');
+        if (!ignore) setError(err?.message || 'Could not load riders. Please try again.');
       } finally {
         if (!ignore) setLoading(false);
       }

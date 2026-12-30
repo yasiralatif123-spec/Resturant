@@ -10,11 +10,15 @@
   XCircle,
   Trash2,
   ExternalLink,
+  Loader2,
 } from 'lucide-react';
 import { useOrders } from '../context/useOrders';
 
 export function OrderCard({ order, currentPage, onRequestDelete, isNew = false }) {
-  const { updateOrderStatus } = useOrders();
+  const { updateOrderStatus, mutatingOrderIds } = useOrders();
+  const mutation = mutatingOrderIds?.[order.id];
+  const isMutating = Boolean(mutation);
+  const isDeleting = mutation?.type === 'delete';
 
   const name = order['Name'] || order['name'] || 'Unnamed Customer';
   const phone = order['Phone number'] || order['phone number'] || order['Phone'] || 'No phone provided';
@@ -196,13 +200,21 @@ export function OrderCard({ order, currentPage, onRequestDelete, isNew = false }
 
       {/* Action Buttons */}
       <div className="mt-auto space-y-2.5 border-t border-[#EDF2F7] pt-3 dark:border-[#24364F]">
+        {isMutating && (
+          <div className="inline-flex items-center gap-2 text-[11px] font-medium text-[#64748B] dark:text-[#9AACBF]" aria-live="polite">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2563EB] dark:text-[#60A5FA]" />
+            <span>{isDeleting ? 'Deleting order...' : 'Saving status...'}</span>
+          </div>
+        )}
+
         <div className={`grid gap-2 ${currentStatus === 'pending' ? 'grid-cols-2' : 'grid-cols-3'}`}>
           {/* Pending Button */}
           {currentStatus !== 'pending' && (
             <button
               type="button"
               onClick={() => updateOrderStatus(order.id, 'pending')}
-              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-[#D7E1EE] bg-white px-2 text-[11px] font-semibold text-[#475569] transition-colors hover:border-amber-200 hover:bg-amber-50 hover:text-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/35 dark:border-[#2F4460] dark:bg-[#111C2F] dark:text-[#C3D1E2] dark:hover:border-amber-500/25 dark:hover:bg-amber-500/10 dark:hover:text-amber-300 cursor-pointer"
+              disabled={isMutating}
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-[#D7E1EE] bg-white px-2 text-[11px] font-semibold text-[#475569] transition-colors hover:border-amber-200 hover:bg-amber-50 hover:text-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/35 disabled:cursor-not-allowed disabled:opacity-60 dark:border-[#2F4460] dark:bg-[#111C2F] dark:text-[#C3D1E2] dark:hover:border-amber-500/25 dark:hover:bg-amber-500/10 dark:hover:text-amber-300 cursor-pointer"
               title="Mark as Pending"
             >
               <Clock className="h-3.5 w-3.5 shrink-0" />
@@ -215,7 +227,8 @@ export function OrderCard({ order, currentPage, onRequestDelete, isNew = false }
             <button
               type="button"
               onClick={() => updateOrderStatus(order.id, 'preparing')}
-              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-2 text-[11px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 hover:border-blue-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 dark:border-blue-500/25 dark:bg-blue-500/10 dark:text-blue-300 dark:hover:bg-blue-500/15 cursor-pointer"
+              disabled={isMutating}
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-2 text-[11px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 hover:border-blue-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-blue-500/25 dark:bg-blue-500/10 dark:text-blue-300 dark:hover:bg-blue-500/15 cursor-pointer"
               title="Mark as Preparing"
             >
               <ChefHat className="h-3.5 w-3.5 shrink-0" />
@@ -227,9 +240,9 @@ export function OrderCard({ order, currentPage, onRequestDelete, isNew = false }
           {currentStatus !== 'pending' && (
             <button
               type="button"
-              disabled={currentStatus === 'cancelled'}
+              disabled={currentStatus === 'cancelled' || isMutating}
               onClick={() => updateOrderStatus(order.id, 'cancelled')}
-              className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-2 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/30 ${
+              className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-2 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/30 disabled:cursor-not-allowed disabled:opacity-60 ${
                 currentStatus === 'cancelled'
                   ? 'cursor-default border border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/25 dark:bg-rose-500/10 dark:text-rose-300'
                   : 'border border-[#D7E1EE] bg-white text-[#475569] hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 dark:border-[#2F4460] dark:bg-[#111C2F] dark:text-[#C3D1E2] dark:hover:border-rose-500/25 dark:hover:bg-rose-500/10 dark:hover:text-rose-300 cursor-pointer'
@@ -244,9 +257,9 @@ export function OrderCard({ order, currentPage, onRequestDelete, isNew = false }
           {/* Confirm Button */}
           <button
             type="button"
-            disabled={currentStatus === 'confirmed'}
+            disabled={currentStatus === 'confirmed' || isMutating}
             onClick={() => updateOrderStatus(order.id, 'confirmed')}
-            className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-2 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/35 ${
+            className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-2 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/35 disabled:cursor-not-allowed disabled:opacity-60 ${
               currentStatus === 'confirmed'
                 ? 'cursor-default border border-[#93BDF8] bg-[#DBEAFE] text-[#1D4ED8] dark:border-[#3B82F6]/35 dark:bg-[#1A3352] dark:text-[#93C5FD]'
                 : 'border border-[#2563EB] bg-[#2563EB] text-white hover:bg-[#1D4ED8] hover:border-[#1D4ED8] dark:border-[#3B82F6] dark:bg-[#2563EB] dark:hover:bg-[#3B82F6] cursor-pointer'
@@ -263,10 +276,11 @@ export function OrderCard({ order, currentPage, onRequestDelete, isNew = false }
           <button
             type="button"
             onClick={() => onRequestDelete(order)}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md border border-rose-200 bg-white px-3 py-2 text-[11px] font-semibold text-rose-700 transition-colors hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/30 dark:border-rose-500/25 dark:bg-transparent dark:text-rose-300 dark:hover:bg-rose-500/10 cursor-pointer"
+            disabled={isMutating}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md border border-rose-200 bg-white px-3 py-2 text-[11px] font-semibold text-rose-700 transition-colors hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-rose-500/25 dark:bg-transparent dark:text-rose-300 dark:hover:bg-rose-500/10 cursor-pointer"
           >
-            <Trash2 className="h-3.5 w-3.5" />
-            <span>Delete Order Permanently</span>
+            {isDeleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+            <span>{isDeleting ? 'Deleting...' : 'Delete Order Permanently'}</span>
           </button>
         )}
       </div>

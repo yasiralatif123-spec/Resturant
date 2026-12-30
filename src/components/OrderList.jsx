@@ -144,19 +144,19 @@ export function OrderList({ pageStatus, title, subtitle, icon: PageIcon }) {
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
 
-  // Fetch data on page load / when switching pages
+  // Fetch data on page load / when switching pages (bounded silent refresh).
   useEffect(() => {
-    // Silent refetch so there's no jarring flicker, but keeps data 100% fresh
-    fetchOrders(true);
+    fetchOrders(true, { pageStatus });
   }, [pageStatus, fetchOrders]);
 
-  // Auto-refresh fallback so new orders appear without manual reload
+  // Auto-refresh fallback so new orders appear without manual reload.
+  // Bounded to latest rows overall + latest rows for the current status page.
   useEffect(() => {
     const interval = setInterval(() => {
-      fetchOrders(true);
+      fetchOrders(true, { pageStatus });
     }, 10000);
     return () => clearInterval(interval);
-  }, [fetchOrders]);
+  }, [fetchOrders, pageStatus]);
 
   const hasAnyOrderDate = useMemo(() => {
     return orders.some((order) => getOrderDate(order) !== null);
@@ -348,7 +348,7 @@ export function OrderList({ pageStatus, title, subtitle, icon: PageIcon }) {
             </div>
             <div>
               <h4 className="text-sm font-semibold text-rose-900 dark:text-rose-100">
-                Connection or database error
+                Couldn&apos;t load orders
               </h4>
               <p className="mt-1 text-xs leading-relaxed text-rose-700 dark:text-rose-200/80">{error}</p>
             </div>

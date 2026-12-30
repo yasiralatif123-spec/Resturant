@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+﻿import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase, TABLE_NAME } from '../supabaseClient';
 import { OrdersContext } from './ordersContextInstance';
 
 const SOUND_PREF_KEY = 'order-alert-sound-enabled';
+const POLL_LIMIT = 10;
 
 function getInitialSoundEnabled() {
   try {
@@ -48,6 +49,81 @@ function playBeep(audioCtxRef) {
   }
 }
 
+function sortOrdersByIdDesc(list) {
+  return [...list].sort((a, b) => {
+    const aId = typeof a?.id === 'number' ? a.id : Number(a?.id ?? Number.NEGATIVE_INFINITY);
+    const bId = typeof b?.id === 'number' ? b.id : Number(b?.id ?? Number.NEGATIVE_INFINITY);
+    if (Number.isNaN(aId) && Number.isNaN(bId)) return 0;
+    if (Number.isNaN(aId)) return 1;
+    if (Number.isNaN(bId)) return -1;
+    return bId - aId;
+  });
+}
+
+function mergeIncomingRows(currentOrders, incomingRows, mutatingOrdersRef, { pruneMissing = false } = {}) {
+  const incomingById = new Map();
+  for (const row of incomingRows || []) {
+    const id = row?.id;
+    if (id === undefined || id === null) continue;
+    incomingById.set(id, row);
+  }
+
+  const result = [];
+  const keptIds = new Set();
+
+  for (const order of currentOrders || []) {
+    const id = order?.id;
+    if (id === undefined || id === null) continue;
+
+    const mutation = mutatingOrdersRef.current.get(id);
+    const incoming = incomingById.get(id);
+
+    if (mutation) {
+      if (mutation.type === 'delete') {
+        // Keep local delete intent; never resurrect an in-flight delete.
+        continue;
+      }
+      // Status/update mutation in flight: keep local optimistic row.
+      result.push(order);
+      keptIds.add(id);
+      continue;
+    }
+
+    if (incoming) {
+      result.push({ ...order, ...incoming });
+      keptIds.add(id);
+    } else if (!pruneMissing) {
+      // Bounded polling preserves older loaded rows outside the fetch window.
+      result.push(order);
+      keptIds.add(id);
+    }
+    // pruneMissing === true and no incoming row => removed on server; drop it.
+  }
+
+  for (const row of incomingRows || []) {
+    const id = row?.id;
+    if (id === undefined || id === null || keptIds.has(id)) continue;
+
+    const mutation = mutatingOrdersRef.current.get(id);
+    if (mutation?.type === 'delete') {
+      continue;
+    }
+    if (mutation?.type === 'status') {
+      const local = (currentOrders || []).find((o) => o?.id === id);
+      if (local) {
+        result.push(local);
+        keptIds.add(id);
+        continue;
+      }
+    }
+
+    result.push(row);
+    keptIds.add(id);
+  }
+
+  return sortOrdersByIdDesc(result);
+}
+
 export function OrdersProvider({ children }) {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -56,20 +132,37 @@ export function OrdersProvider({ children }) {
   const [realtimeStatus, setRealtimeStatus] = useState('connecting');
   const [soundEnabled, setSoundEnabled] = useState(getInitialSoundEnabled);
   const [newOrderIds, setNewOrderIds] = useState({});
+  const [mutatingOrderIds, setMutatingOrderIds] = useState({});
   const [notificationPermission, setNotificationPermission] = useState(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
     return Notification.permission;
   });
 
+  const ordersRef = useRef([]);
   const seenOrderIdsRef = useRef(new Set());
   const notifiedOrderIdsRef = useRef(new Set());
   const initialLoadDoneRef = useRef(false);
   const audioCtxRef = useRef(null);
   const soundEnabledRef = useRef(soundEnabled);
+  const mutatingOrdersRef = useRef(new Map());
+  const pollSeqRef = useRef(0);
+  const manualSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    ordersRef.current = orders;
+  }, [orders]);
 
   useEffect(() => {
     soundEnabledRef.current = soundEnabled;
   }, [soundEnabled]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // Show a dismissible toast notification
   const showToast = useCallback((message, type = 'info', duration = 4000) => {
@@ -103,6 +196,29 @@ export function OrdersProvider({ children }) {
     });
   }, []);
 
+  const beginMutation = useCallback((id, type, meta = {}) => {
+    const existing = mutatingOrdersRef.current.get(id);
+    if (existing) return null;
+
+    const version = (meta.versionStart || 0) + Date.now() + Math.random();
+    mutatingOrdersRef.current.set(id, { version, type, ...meta });
+    setMutatingOrderIds((prev) => ({ ...prev, [id]: { type } }));
+    return version;
+  }, []);
+
+  const endMutation = useCallback((id, version) => {
+    const current = mutatingOrdersRef.current.get(id);
+    if (!current || current.version !== version) return false;
+    mutatingOrdersRef.current.delete(id);
+    setMutatingOrderIds((prev) => {
+      if (!prev[id]) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    return true;
+  }, []);
+
   const notifyBrowserForOrder = useCallback((order) => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     if (Notification.permission !== 'granted') return;
@@ -130,6 +246,44 @@ export function OrdersProvider({ children }) {
       // Ignore notification errors
     }
   }, []);
+
+  const notifyForFreshOrders = useCallback((incomingRows) => {
+    const freshOrders = (incomingRows || []).filter((order) => {
+      const id = order?.id;
+      if (id === undefined || id === null) return false;
+      return !seenOrderIdsRef.current.has(id);
+    });
+
+    if (freshOrders.length === 0) return;
+
+    for (const order of freshOrders) {
+      const id = order.id;
+      seenOrderIdsRef.current.add(id);
+      if (!notifiedOrderIdsRef.current.has(id)) {
+        notifiedOrderIdsRef.current.add(id);
+        if (soundEnabledRef.current) {
+          playBeep(audioCtxRef);
+        }
+        notifyBrowserForOrder(order);
+      }
+    }
+
+    setNewOrderIds((prev) => {
+      const next = { ...prev };
+      const now = Date.now();
+      for (const order of freshOrders) {
+        next[order.id] = now;
+      }
+      return next;
+    });
+
+    if (freshOrders.length === 1) {
+      const only = freshOrders[0];
+      showToast(`New order received from ${only['Name'] || only['name'] || 'Customer'}!`, 'info');
+    } else {
+      showToast(`${freshOrders.length} new orders received.`, 'info');
+    }
+  }, [notifyBrowserForOrder, showToast]);
 
   const toggleSound = useCallback(async () => {
     const next = !soundEnabledRef.current;
@@ -170,83 +324,97 @@ export function OrdersProvider({ children }) {
     }
   }, []);
 
-  // Fetch all orders from Supabase
-  const fetchOrders = useCallback(async (isSilent = false) => {
+  // Fetch orders from Supabase.
+  // Silent polling uses bounded queries (latest 10 overall + latest 10 for current page status)
+  // and merges into existing state. Manual/non-silent refresh performs a full reconciliation.
+  const fetchOrders = useCallback(async (isSilent = false, options = {}) => {
+    const seq = isSilent ? ++pollSeqRef.current : ++manualSeqRef.current;
+
     if (!isSilent) {
       setLoading(true);
     }
     setError(null);
 
     try {
-      const { data, error: fetchErr } = await supabase
-        .from(TABLE_NAME)
-        .select('*')
-        .order('id', { ascending: false });
+      let incomingRows = [];
+      const pageStatus = typeof options?.pageStatus === 'string' ? options.pageStatus.toLowerCase() : '';
 
-      if (fetchErr) {
-        throw fetchErr;
-      }
+      if (isSilent) {
+        const latestQuery = supabase
+          .from(TABLE_NAME)
+          .select('*')
+          .order('id', { ascending: false })
+          .limit(POLL_LIMIT);
 
-      const nextOrders = data || [];
+        const statusQuery = pageStatus
+          ? supabase
+              .from(TABLE_NAME)
+              .select('*')
+              .eq('status', pageStatus)
+              .order('id', { ascending: false })
+              .limit(POLL_LIMIT)
+          : null;
 
-      // Fallback detection: if polling/manual refresh discovers genuinely new orders
-      // after initial load, notify once per order ID.
-      if (initialLoadDoneRef.current) {
-        const freshOrders = nextOrders.filter((order) => {
-          const id = order?.id;
-          if (id === undefined || id === null) return false;
-          return !seenOrderIdsRef.current.has(id);
-        });
+        const [latestRes, statusRes] = await Promise.all([latestQuery, statusQuery || Promise.resolve(null)]);
 
-        if (freshOrders.length > 0) {
-          for (const order of freshOrders) {
-            const id = order.id;
-            seenOrderIdsRef.current.add(id);
-            if (!notifiedOrderIdsRef.current.has(id)) {
-              notifiedOrderIdsRef.current.add(id);
-              if (soundEnabledRef.current) {
-                playBeep(audioCtxRef);
-              }
-              notifyBrowserForOrder(order);
-            }
-          }
+        if (latestRes?.error) throw latestRes.error;
+        if (statusRes?.error) throw statusRes.error;
 
-          setNewOrderIds((prev) => {
-            const next = { ...prev };
-            const now = Date.now();
-            for (const order of freshOrders) {
-              next[order.id] = now;
-            }
-            return next;
-          });
-
-          if (freshOrders.length === 1) {
-            const only = freshOrders[0];
-            showToast(`New order received from ${only['Name'] || only['name'] || 'Customer'}!`, 'info');
-          } else {
-            showToast(`${freshOrders.length} new orders received.`, 'info');
-          }
+        const latestRows = latestRes?.data || [];
+        const statusRows = statusRes?.data || [];
+        const seen = new Set();
+        for (const row of [...latestRows, ...statusRows]) {
+          const id = row?.id;
+          if (id === undefined || id === null || seen.has(id)) continue;
+          seen.add(id);
+          incomingRows.push(row);
         }
       } else {
-        markOrdersSeen(nextOrders);
+        const { data, error: fetchErr } = await supabase
+          .from(TABLE_NAME)
+          .select('*')
+          .order('id', { ascending: false });
+
+        if (fetchErr) throw fetchErr;
+        incomingRows = data || [];
       }
 
-      setOrders(nextOrders);
+      const isStale = isSilent
+        ? (!mountedRef.current || seq !== pollSeqRef.current)
+        : (!mountedRef.current || seq !== manualSeqRef.current);
+      if (isStale) return;
+
+      const isFullFetch = !isSilent;
+      if (!initialLoadDoneRef.current) {
+        markOrdersSeen(incomingRows);
+        if (isFullFetch) {
+          initialLoadDoneRef.current = true;
+        }
+      } else {
+        notifyForFreshOrders(incomingRows);
+      }
+
+      setOrders((prev) => mergeIncomingRows(prev, incomingRows, mutatingOrdersRef, { pruneMissing: isFullFetch }));
     } catch (err) {
+      const isStale = isSilent
+        ? (!mountedRef.current || seq !== pollSeqRef.current)
+        : (!mountedRef.current || seq !== manualSeqRef.current);
+      if (isStale) return;
       console.error('Error fetching orders:', err);
-      const errMsg = err?.message || 'Failed to fetch orders from Supabase.';
+      const errMsg = err?.message || 'Could not load orders. Please try again.';
       setError(errMsg);
       showToast(errMsg, 'error');
     } finally {
-      if (!isSilent) {
+      if (!isSilent && mountedRef.current && seq === manualSeqRef.current) {
         setLoading(false);
       }
     }
-  }, [showToast, markOrdersSeen, notifyBrowserForOrder]);
+  }, [markOrdersSeen, notifyForFreshOrders, showToast]);
 
-  // Initial fetch on mount without synchronous setState inside the effect body
+  // Initial fetch on mount (full baseline) with sequence guard and merge.
   useEffect(() => {
     let ignore = false;
+    const seq = ++manualSeqRef.current;
 
     async function initialLoad() {
       try {
@@ -255,21 +423,21 @@ export function OrdersProvider({ children }) {
           .select('*')
           .order('id', { ascending: false });
 
-        if (!ignore) {
-          if (fetchErr) throw fetchErr;
-          const nextOrders = data || [];
-          markOrdersSeen(nextOrders);
-          initialLoadDoneRef.current = true;
-          setOrders(nextOrders);
-        }
+        if (ignore || !mountedRef.current || seq !== manualSeqRef.current) return;
+        if (fetchErr) throw fetchErr;
+
+        const nextOrders = data || [];
+        markOrdersSeen(nextOrders);
+        initialLoadDoneRef.current = true;
+        setOrders((prev) => mergeIncomingRows(prev, nextOrders, mutatingOrdersRef, { pruneMissing: true }));
       } catch (err) {
-        if (!ignore) {
-          console.error('Initial load error:', err);
-          setError(err?.message || 'Failed to fetch orders from Supabase.');
-          initialLoadDoneRef.current = true;
-        }
+        if (ignore || !mountedRef.current || seq !== manualSeqRef.current) return;
+        console.error('Initial load error:', err);
+        setError(err?.message || 'Could not load orders. Please try again.');
+        // Keep initialLoadDoneRef false so a later successful full fetch can establish
+        // a complete baseline without treating existing orders as "new".
       } finally {
-        if (!ignore) {
+        if (!ignore && mountedRef.current && seq === manualSeqRef.current) {
           setLoading(false);
         }
       }
@@ -304,7 +472,7 @@ export function OrdersProvider({ children }) {
                 return prev;
               }
               inserted = true;
-              return [newOrder, ...prev];
+              return sortOrdersByIdDesc([newOrder, ...prev]);
             });
 
             // Always track seen ID to prevent duplicate notifications from polling/fetch.
@@ -340,20 +508,25 @@ export function OrdersProvider({ children }) {
             }
           } else if (payload.eventType === 'UPDATE') {
             const updated = payload.new;
+            const updatedId = updated?.id;
+            if (updatedId === undefined || updatedId === null) return;
+            if (mutatingOrdersRef.current.has(updatedId)) return;
+
             setOrders((prev) =>
-              prev.map((o) => (o.id === updated.id ? { ...o, ...updated } : o))
+              prev.map((o) => (o.id === updatedId ? { ...o, ...updated } : o))
             );
           } else if (payload.eventType === 'DELETE') {
-            const deletedId = payload.old.id;
+            const deletedId = payload.old?.id;
+            if (deletedId === undefined || deletedId === null) return;
+            if (mutatingOrdersRef.current.has(deletedId)) return;
+
             setOrders((prev) => prev.filter((o) => o.id !== deletedId));
-            if (deletedId !== undefined && deletedId !== null) {
-              setNewOrderIds((prev) => {
-                if (!prev[deletedId]) return prev;
-                const next = { ...prev };
-                delete next[deletedId];
-                return next;
-              });
-            }
+            setNewOrderIds((prev) => {
+              if (!prev[deletedId]) return prev;
+              const next = { ...prev };
+              delete next[deletedId];
+              return next;
+            });
           }
         }
       )
@@ -395,16 +568,17 @@ export function OrdersProvider({ children }) {
     return () => clearInterval(interval);
   }, []);
 
-  // Optimistic status update with rollback
+  // Optimistic status update with order-specific rollback.
   const updateOrderStatus = useCallback(
     async (id, newStatus) => {
-      const previousOrders = [...orders];
-      const targetOrder = orders.find((o) => o.id === id);
-      const prevStatus = targetOrder?.status;
+      const current = ordersRef.current.find((o) => o.id === id);
+      if (!current || (current.status || 'pending') === newStatus) return;
+      if (mutatingOrdersRef.current.has(id)) return;
 
-      if (!targetOrder || prevStatus === newStatus) return;
+      const prevStatus = current.status || 'pending';
+      const version = beginMutation(id, 'status', { prevStatus });
+      if (!version) return;
 
-      // 1. Optimistic UI update
       setOrders((prev) =>
         prev.map((o) => (o.id === id ? { ...o, status: newStatus } : o))
       );
@@ -418,7 +592,6 @@ export function OrdersProvider({ children }) {
       };
 
       try {
-        // 2. Perform Supabase call
         const { error: updateErr } = await supabase
           .from(TABLE_NAME)
           .update({ status: newStatus })
@@ -428,34 +601,44 @@ export function OrdersProvider({ children }) {
           throw updateErr;
         }
 
-        showToast(
-          `Order #${id} marked as ${statusLabels[newStatus] || newStatus}`,
-          'success'
-        );
+        if (mountedRef.current && mutatingOrdersRef.current.get(id)?.version === version) {
+          showToast(
+            `Order #${id} marked as ${statusLabels[newStatus] || newStatus}`,
+            'success'
+          );
+        }
       } catch (err) {
         console.error('Update status failed, rolling back:', err);
-        // 3. Rollback on failure
-        setOrders(previousOrders);
-        const errMsg = err?.message || 'Failed to update order status. Rolled back.';
-        showToast(errMsg, 'error');
+        if (mutatingOrdersRef.current.get(id)?.version === version) {
+          setOrders((prev) =>
+            prev.map((o) => (o.id === id ? { ...o, status: prevStatus } : o))
+          );
+          const errMsg = err?.message || 'Failed to update order status. Rolled back.';
+          if (mountedRef.current) showToast(errMsg, 'error');
+        }
+      } finally {
+        endMutation(id, version);
       }
     },
-    [orders, showToast, clearNewOrderBadge]
+    [beginMutation, clearNewOrderBadge, endMutation, showToast]
   );
 
-  // Optimistic delete with rollback
+  // Optimistic delete with order-specific rollback.
   const deleteOrder = useCallback(
     async (id) => {
-      const previousOrders = [...orders];
-      const targetOrder = orders.find((o) => o.id === id);
+      const currentList = ordersRef.current;
+      const index = currentList.findIndex((o) => o.id === id);
+      if (index === -1) return;
+      if (mutatingOrdersRef.current.has(id)) return;
 
-      if (!targetOrder) return;
+      const prevOrder = currentList[index];
+      const version = beginMutation(id, 'delete', { prevOrder, prevIndex: index });
+      if (!version) return;
 
-      // 1. Optimistic UI update
       setOrders((prev) => prev.filter((o) => o.id !== id));
+      clearNewOrderBadge(id);
 
       try {
-        // 2. Supabase delete call
         const { error: deleteErr } = await supabase
           .from(TABLE_NAME)
           .delete()
@@ -465,16 +648,27 @@ export function OrdersProvider({ children }) {
           throw deleteErr;
         }
 
-        showToast(`Order #${id} deleted permanently.`, 'success');
+        if (mountedRef.current && mutatingOrdersRef.current.get(id)?.version === version) {
+          showToast(`Order #${id} deleted permanently.`, 'success');
+        }
       } catch (err) {
         console.error('Delete order failed, rolling back:', err);
-        // 3. Rollback
-        setOrders(previousOrders);
-        const errMsg = err?.message || 'Failed to delete order. Rolled back.';
-        showToast(errMsg, 'error');
+        if (mutatingOrdersRef.current.get(id)?.version === version) {
+          setOrders((prev) => {
+            if (prev.some((o) => o.id === id)) return prev;
+            const next = [...prev];
+            const insertIndex = Math.min(Math.max(prevOrder?.__prevIndex ?? index, 0), next.length);
+            next.splice(insertIndex, 0, prevOrder);
+            return sortOrdersByIdDesc(next);
+          });
+          const errMsg = err?.message || 'Failed to delete order. Rolled back.';
+          if (mountedRef.current) showToast(errMsg, 'error');
+        }
+      } finally {
+        endMutation(id, version);
       }
     },
-    [orders, showToast]
+    [beginMutation, clearNewOrderBadge, endMutation, showToast]
   );
 
   // Calculate counts
@@ -485,10 +679,11 @@ export function OrdersProvider({ children }) {
     let cancelled = 0;
 
     for (const order of orders) {
-      if (order.status === 'pending') pending++;
-      else if (order.status === 'preparing') preparing++;
-      else if (order.status === 'confirmed') confirmed++;
-      else if (order.status === 'cancelled') cancelled++;
+      const status = (order.status || 'pending').toLowerCase();
+      if (status === 'pending') pending++;
+      else if (status === 'preparing') preparing++;
+      else if (status === 'confirmed') confirmed++;
+      else if (status === 'cancelled') cancelled++;
     }
 
     return {
@@ -518,6 +713,7 @@ export function OrdersProvider({ children }) {
         notificationPermission,
         newOrderIds,
         clearNewOrderBadge,
+        mutatingOrderIds,
       }}
     >
       {children}

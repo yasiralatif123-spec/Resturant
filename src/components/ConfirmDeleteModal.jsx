@@ -45,7 +45,7 @@ export function ConfirmDeleteModal({ isOpen, onClose, onConfirm, order }) {
               Delete Order #{orderId}?
             </h3>
             <p className="mt-1.5 text-sm leading-relaxed text-[#64748B] dark:text-[#9AACBF]">
-              This will permanently remove the order from the dashboard and Supabase. This action cannot be undone.
+              This will permanently remove this order from the dashboard. This action cannot be undone.
             </p>
           </div>
         </div>

@@ -39,7 +39,7 @@ function DashboardLayout() {
 
           {/* Footer */}
           <footer className="border-t border-[#E2E8F0] px-4 py-4 text-center text-xs text-[#64748B] dark:border-[#24364F] dark:text-[#9AACBF] sm:px-6 lg:px-8">
-            <p>Order Manager &bull; Real-time Supabase dashboard</p>
+            <p>Order Manager &bull; Live order dashboard</p>
           </footer>
         </div>
       </div>

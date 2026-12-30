@@ -27,13 +27,8 @@ async function inspectDocuments() {
   };
 }
 
-function buildAcceptedMessage({ previousMenuDeleted }) {
-  const base =
-    'Upload accepted by n8n (HTTP 2xx). Parsing, embedding generation, and insertion into Supabase happen asynchronously in n8n — this dashboard cannot confirm they completed. Verify the n8n execution logs or the AI agent before treating the new menu as live.';
-  if (previousMenuDeleted) {
-    return `${base} The previous menu was deleted; the AI agent has no active menu until n8n finishes inserting the new chunks.`;
-  }
-  return `${base} Existing menu data in Supabase was left unchanged by this upload.`;
+function buildAcceptedMessage() {
+  return 'Menu uploaded successfully.';
 }
 
 export function DocumentUploadModal({ isOpen, onClose }) {
@@ -230,7 +225,7 @@ export function DocumentUploadModal({ isOpen, onClose }) {
         .not('id', 'is', null);
 
       if (error) {
-        throw new Error(error.message || 'Supabase delete failed.');
+        throw new Error(error.message || 'Delete failed.');
       }
 
       try {
@@ -241,14 +236,14 @@ export function DocumentUploadModal({ isOpen, onClose }) {
 
       setMenuDeletedThisSession(true);
       setDeleteBlocked(false);
-      setDeleteNotice('Existing menu deleted from Supabase. You can now upload the new menu.');
+      setDeleteNotice('Existing menu deleted. You can now upload the new menu.')
       setView('upload');
       setConfirmChecked(false);
       await runInspection();
     } catch (err) {
       console.error('Menu delete error:', err);
       setDeleteBlocked(true);
-      setDeleteError(`Failed to delete existing menu: ${err?.message || 'Unknown error'}. Upload is blocked until deletion succeeds.`);
+      setDeleteError('Could not delete the existing menu. Please try again. Upload is paused until deletion succeeds.');
     } finally {
       setIsDeleting(false);
     }
@@ -260,7 +255,7 @@ export function DocumentUploadModal({ isOpen, onClose }) {
 
     if (!submissionUrl) {
       setUploadStatus('error');
-      setUploadMessage('Missing VITE_SUBMISSION_URL in .env. Add the n8n webhook URL and restart the dev server.');
+      setUploadMessage('Menu upload is not available right now. Please contact your administrator.');
       return;
     }
 
@@ -298,10 +293,8 @@ export function DocumentUploadModal({ isOpen, onClose }) {
         throw new Error(`Upload failed (${response.status} ${response.statusText}).${detail}`);
       }
 
-      const previousMenuDeleted =
-        menuDeletedThisSession || Boolean(sessionStorage.getItem(MENU_DELETED_MARKER_KEY));
       setUploadStatus('accepted');
-      setUploadMessage(buildAcceptedMessage({ previousMenuDeleted }));
+      setUploadMessage(buildAcceptedMessage());
       setFiles([]);
       if (inputRef.current) inputRef.current.value = '';
       await runInspection();
@@ -321,20 +314,20 @@ export function DocumentUploadModal({ isOpen, onClose }) {
         const deletedByThisFlow = menuDeletedThisSession || markerPresent;
         if (snap.count === 0 && deletedByThisFlow) {
           stateNote =
-            ' The previous menu was already deleted from Supabase and cannot be restored from the dashboard.';
+            ' The previous menu was already deleted and cannot be restored from the dashboard.';
         } else if (snap.count > 0) {
-          stateNote = ' Existing menu data in Supabase was left unchanged.';
+          stateNote = ' Your existing menu was not changed.';
         } else if (deletedByThisFlow) {
           stateNote =
-            ' The previous menu was already deleted from Supabase and cannot be restored from the dashboard.';
+            ' The previous menu was already deleted and cannot be restored from the dashboard.';
         }
       } catch {
         stateNote =
-          ' Could not verify current menu state; if you deleted the previous menu, it cannot be restored from the dashboard.';
+          ' Could not confirm the current menu status. If the previous menu was deleted, it cannot be restored from the dashboard.';
       }
 
       setUploadStatus('error');
-      setUploadMessage(`${err?.message || 'Something went wrong while uploading the document.'}${stateNote}`);
+      setUploadMessage(`Upload could not be completed. Please try again.${stateNote}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -398,11 +391,11 @@ export function DocumentUploadModal({ isOpen, onClose }) {
               {isConfirmView ? 'Permanent action' : 'Menu data'}
             </p>
             <h3 id="upload-modal-title" className="mt-1 text-lg font-semibold tracking-tight text-[#172B4D] dark:text-[#E8EEF6]">
-              {isConfirmView ? 'Delete all existing menu data?' : 'Upload Menu'}
+              {isConfirmView ? 'Delete current menu?' : 'Upload Menu'}
             </h3>
             {!isConfirmView && (
               <p className="mt-1.5 text-sm leading-relaxed text-[#64748B] dark:text-[#9AACBF]">
-                Uploaded document(s) are sent to n8n and added to Supabase without changing existing menu data. To replace the entire menu, delete the existing menu first, then upload the new one.
+                Upload a file to add new items to your current menu. To replace the entire menu, delete the current menu first, then upload the new file.
               </p>
             )}
           </div>
@@ -411,9 +404,9 @@ export function DocumentUploadModal({ isOpen, onClose }) {
         {isConfirmView ? (
           <div className="mt-5 space-y-4">
             <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-3 text-sm text-rose-800 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-200">
-              <p className="font-medium">Before deleting, confirm this table contains only menu data.</p>
+              <p className="font-medium">This will remove your current menu.</p>
               <p className="mt-1 text-xs leading-relaxed text-rose-700 dark:text-rose-200/90">
-                The dashboard cannot distinguish menu chunks from other RAG data stored in the same table. Deletion removes every row in <span className="font-semibold">documents</span>.
+                Use this only when you want to replace the full menu. After deletion, upload the new menu file right away.
               </p>
             </div>
 
@@ -427,7 +420,7 @@ export function DocumentUploadModal({ isOpen, onClose }) {
                 className="mt-0.5 h-4 w-4 rounded border-[#94A3B8] text-rose-600 focus:ring-rose-500 disabled:cursor-not-allowed disabled:opacity-60"
               />
               <span className="leading-relaxed">
-                I confirm this table contains only this restaurant&apos;s menu data and no other RAG data.
+                I understand this will permanently delete the current menu.
               </span>
             </label>
 
@@ -480,7 +473,7 @@ export function DocumentUploadModal({ isOpen, onClose }) {
                   className="block w-full rounded-md border border-[#D7E1EE] bg-white px-3 py-2.5 text-sm text-[#172B4D] file:mr-3 file:rounded file:border-0 file:bg-[#EFF6FF] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#1D4ED8] hover:file:bg-[#DBEAFE] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/40 disabled:cursor-not-allowed disabled:opacity-70 dark:border-[#2F4460] dark:bg-[#111C2F] dark:text-[#E8EEF6] dark:file:bg-[#1A2C44] dark:file:text-[#93BDF8]"
                 />
                 <p className="mt-2 text-xs text-[#64748B] dark:text-[#9AACBF]">
-                  Supported: PDF, Word, Excel, CSV, TXT, images. Files are added to the existing menu data in Supabase.
+                  Supported: PDF, Word, Excel, CSV, TXT, images. Uploaded items will be added to your current menu.
                 </p>
               </div>
 
@@ -518,7 +511,7 @@ export function DocumentUploadModal({ isOpen, onClose }) {
                   <div>
                     <p className="text-sm font-semibold text-rose-800 dark:text-rose-200">Replace entire menu</p>
                     <p className="mt-1 text-xs leading-relaxed text-rose-700 dark:text-rose-200/90">
-                      To upload a completely new menu, delete the existing menu data first. Deletion is manual and requires confirmation.
+                      Delete the current menu first, then upload a new one.
                     </p>
                   </div>
                   <button
@@ -532,16 +525,16 @@ export function DocumentUploadModal({ isOpen, onClose }) {
                   </button>
                 </div>
                 {inspection.loading && (
-                  <p className="mt-2 text-[11px] text-rose-700/90 dark:text-rose-200/80">Checking current menu data...</p>
+                  <p className="mt-2 text-[11px] text-rose-700/90 dark:text-rose-200/80">Checking current menu...</p>
                 )}
                 {!inspection.loading && inspection.error && (
                   <p className="mt-2 text-[11px] text-rose-700/90 dark:text-rose-200/80">
-                    Could not inspect current menu data: {inspection.error}
+                    Could not check the current menu right now. Please try again.
                   </p>
                 )}
                 {!inspection.loading && !inspection.error && typeof inspection.count === 'number' && (
                   <p className="mt-2 text-[11px] text-rose-700/90 dark:text-rose-200/80">
-                    Current documents rows: <span className="font-semibold tabular-nums">{inspection.count}</span>
+                    Current items: <span className="font-semibold tabular-nums">{inspection.count}</span>
                   </p>
                 )}
               </div>
@@ -560,7 +553,7 @@ export function DocumentUploadModal({ isOpen, onClose }) {
 
               {showDeletedWarning && !deleteNotice && (
                 <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
-                  The previous menu was deleted earlier in this browser session. Upload a new menu before relying on the AI agent.
+                  The previous menu was deleted earlier. Upload a new menu before taking new orders.
                 </div>
               )}
 
