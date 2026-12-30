@@ -137,7 +137,7 @@ function matchesDateFilter(orderDate, filter, customFrom, customTo) {
 }
 
 export function OrderList({ pageStatus, title, subtitle, icon: PageIcon }) {
-  const { orders, loading, error, fetchOrders, deleteOrder } = useOrders();
+  const { orders, loading, error, fetchOrders, deleteOrder, newOrderIds } = useOrders();
   const [searchQuery, setSearchQuery] = useState('');
   const [orderToDelete, setOrderToDelete] = useState(null);
   const [dateFilter, setDateFilter] = useState('today');
@@ -198,6 +198,11 @@ export function OrderList({ pageStatus, title, subtitle, icon: PageIcon }) {
     pending: {
       badgeBg: 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-500/10 dark:border-amber-500/20 dark:text-amber-300',
       iconColor: 'text-amber-600 dark:text-amber-400',
+      ring: '',
+    },
+    preparing: {
+      badgeBg: 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-500/10 dark:border-blue-500/20 dark:text-blue-300',
+      iconColor: 'text-blue-600 dark:text-blue-400',
       ring: '',
     },
     confirmed: {
@@ -432,6 +437,7 @@ export function OrderList({ pageStatus, title, subtitle, icon: PageIcon }) {
               key={order.id}
               order={order}
               currentPage={pageStatus}
+              isNew={Boolean(newOrderIds?.[order.id])}
               onRequestDelete={(ord) => setOrderToDelete(ord)}
             />
           ))}

@@ -1,14 +1,19 @@
-﻿import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+﻿import { useEffect, useState } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { OrdersProvider } from './context/OrdersContext';
 import { useOrders } from './context/useOrders';
 import { Navbar } from './components/Navbar';
 import { ToastNotification } from './components/ToastNotification';
 import { PendingPage } from './pages/PendingPage';
+import { PreparingPage } from './pages/PreparingPage';
 import { ConfirmedPage } from './pages/ConfirmedPage';
 import { CancelledPage } from './pages/CancelledPage';
+import { RidersPage } from './pages/RidersPage';
+import { LoginPage } from './pages/LoginPage';
+import { supabase } from './supabaseClient';
 
-function AppContent() {
+function DashboardLayout() {
   const { toast, closeToast } = useOrders();
 
   return (
@@ -23,8 +28,10 @@ function AppContent() {
             <div className="mx-auto w-full max-w-7xl">
               <Routes>
                 <Route path="/" element={<PendingPage />} />
+                <Route path="/preparing" element={<PreparingPage />} />
                 <Route path="/confirmed" element={<ConfirmedPage />} />
                 <Route path="/cancelled" element={<CancelledPage />} />
+                <Route path="/riders" element={<RidersPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </div>
@@ -43,13 +50,83 @@ function AppContent() {
   );
 }
 
+function ProtectedRoute({ session, authLoading, children }) {
+  const location = useLocation();
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F4F7FB] px-4 text-[#172B4D] dark:bg-[#0D1829] dark:text-[#E8EEF6]">
+        <div className="rounded-lg border border-[#E2E8F0] bg-white px-5 py-4 text-sm text-[#64748B] shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-[#24364F] dark:bg-[#152238] dark:text-[#9AACBF]">
+          Checking session...
+        </div>
+      </div>
+    );
+  }
+
+  if (!session) {
+    return <Navigate to="/login" replace state={{ from: location }} />;
+  }
+
+  return children;
+}
+
+function AppContent() {
+  const [session, setSession] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+
+  useEffect(() => {
+    let mounted = true;
+
+    const initAuth = async () => {
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        if (mounted) setSession(data.session ?? null);
+      } catch (err) {
+        console.error('Failed to get auth session:', err);
+        if (mounted) setSession(null);
+      } finally {
+        if (mounted) setAuthLoading(false);
+      }
+    };
+
+    initAuth();
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (mounted) {
+        setSession(nextSession ?? null);
+        setAuthLoading(false);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage session={session} authLoading={authLoading} />} />
+      <Route
+        path="/*"
+        element={
+          <ProtectedRoute session={session} authLoading={authLoading}>
+            <OrdersProvider>
+              <DashboardLayout />
+            </OrdersProvider>
+          </ProtectedRoute>
+        }
+      />
+    </Routes>
+  );
+}
+
 export default function App() {
   return (
     <ThemeProvider>
       <BrowserRouter>
-        <OrdersProvider>
-          <AppContent />
-        </OrdersProvider>
+        <AppContent />
       </BrowserRouter>
     </ThemeProvider>
   );

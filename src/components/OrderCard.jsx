@@ -5,6 +5,7 @@
   FileText,
   Boxes,
   Clock,
+  ChefHat,
   CheckCircle2,
   XCircle,
   Trash2,
@@ -12,7 +13,7 @@
 } from 'lucide-react';
 import { useOrders } from '../context/useOrders';
 
-export function OrderCard({ order, currentPage, onRequestDelete }) {
+export function OrderCard({ order, currentPage, onRequestDelete, isNew = false }) {
   const { updateOrderStatus } = useOrders();
 
   const name = order['Name'] || order['name'] || 'Unnamed Customer';
@@ -40,6 +41,11 @@ export function OrderCard({ order, currentPage, onRequestDelete }) {
       badge: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/20',
       dot: 'bg-amber-500',
     },
+    preparing: {
+      label: 'Preparing',
+      badge: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-300 dark:border-blue-500/20',
+      dot: 'bg-blue-500',
+    },
     confirmed: {
       label: 'Confirmed',
       badge: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/20',
@@ -55,7 +61,11 @@ export function OrderCard({ order, currentPage, onRequestDelete }) {
   const status = statusConfig[currentStatus] || statusConfig.pending;
 
   return (
-    <article className="group flex h-full flex-col rounded-lg border border-[#E2E8F0] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow duration-200 hover:shadow-[0_4px_12px_rgba(15,23,42,0.06)] dark:border-[#24364F] dark:bg-[#152238] dark:shadow-none dark:hover:border-[#345173]">
+    <article className={`group flex h-full flex-col rounded-lg border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-200 hover:shadow-[0_4px_12px_rgba(15,23,42,0.06)] dark:shadow-none ${
+      isNew
+        ? 'border-[#93BDF8] bg-[#F7FAFF] ring-1 ring-[#BFDBFE] dark:border-[#3B82F6]/40 dark:bg-[#162844] dark:ring-[#3B82F6]/20'
+        : 'border-[#E2E8F0] bg-white dark:border-[#24364F] dark:bg-[#152238] dark:hover:border-[#345173]'
+    }`}>
       {/* Top Header: ID & Status Badge */}
       <div className="flex items-start justify-between gap-3 border-b border-[#EDF2F7] pb-3 dark:border-[#24364F]">
         <div className="min-w-0">
@@ -63,6 +73,11 @@ export function OrderCard({ order, currentPage, onRequestDelete }) {
             <span className="inline-flex items-center rounded border border-[#D7E1EE] bg-[#F8FAFC] px-2 py-0.5 text-[11px] font-semibold tracking-[0.02em] text-[#475569] dark:border-[#2F4460] dark:bg-[#111C2F] dark:text-[#C3D1E2]">
               Order #{order.id}
             </span>
+            {isNew && (
+              <span className="inline-flex items-center rounded border border-[#BFDBFE] bg-[#DBEAFE] px-2 py-0.5 text-[10px] font-bold tracking-[0.08em] text-[#1D4ED8] dark:border-[#3B82F6]/30 dark:bg-[#1A3352] dark:text-[#93C5FD]">
+                NEW
+              </span>
+            )}
             {formattedQuantity && (
               <span className="inline-flex items-center gap-1.5 rounded border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-semibold text-[#1D4ED8] dark:border-[#2F4F7A] dark:bg-[#172B45] dark:text-[#93BDF8]">
                 <Boxes className="h-3 w-3" />
@@ -70,7 +85,9 @@ export function OrderCard({ order, currentPage, onRequestDelete }) {
               </span>
             )}
           </div>
-          <p className="mt-1.5 text-[11px] text-[#64748B] dark:text-[#9AACBF]">Customer order details</p>
+          <p className="mt-1.5 text-[11px] text-[#64748B] dark:text-[#9AACBF]">
+            {isNew ? 'New order received' : 'Customer order details'}
+          </p>
         </div>
 
         <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${status.badge}`}>
@@ -179,38 +196,50 @@ export function OrderCard({ order, currentPage, onRequestDelete }) {
 
       {/* Action Buttons */}
       <div className="mt-auto space-y-2.5 border-t border-[#EDF2F7] pt-3 dark:border-[#24364F]">
-        <div className="grid grid-cols-3 gap-2">
+        <div className={`grid gap-2 ${currentStatus === 'pending' ? 'grid-cols-2' : 'grid-cols-3'}`}>
           {/* Pending Button */}
-          <button
-            type="button"
-            disabled={currentStatus === 'pending'}
-            onClick={() => updateOrderStatus(order.id, 'pending')}
-            className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-2 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/35 ${
-              currentStatus === 'pending'
-                ? 'cursor-default border border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300'
-                : 'border border-[#D7E1EE] bg-white text-[#475569] hover:border-amber-200 hover:bg-amber-50 hover:text-amber-700 dark:border-[#2F4460] dark:bg-[#111C2F] dark:text-[#C3D1E2] dark:hover:border-amber-500/25 dark:hover:bg-amber-500/10 dark:hover:text-amber-300 cursor-pointer'
-            }`}
-            title={currentStatus === 'pending' ? 'Current status: Pending' : 'Mark as Pending'}
-          >
-            <Clock className="h-3.5 w-3.5 shrink-0" />
-            <span>Pending</span>
-          </button>
+          {currentStatus !== 'pending' && (
+            <button
+              type="button"
+              onClick={() => updateOrderStatus(order.id, 'pending')}
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-[#D7E1EE] bg-white px-2 text-[11px] font-semibold text-[#475569] transition-colors hover:border-amber-200 hover:bg-amber-50 hover:text-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/35 dark:border-[#2F4460] dark:bg-[#111C2F] dark:text-[#C3D1E2] dark:hover:border-amber-500/25 dark:hover:bg-amber-500/10 dark:hover:text-amber-300 cursor-pointer"
+              title="Mark as Pending"
+            >
+              <Clock className="h-3.5 w-3.5 shrink-0" />
+              <span>Pending</span>
+            </button>
+          )}
 
-          {/* Cancel Button */}
-          <button
-            type="button"
-            disabled={currentStatus === 'cancelled'}
-            onClick={() => updateOrderStatus(order.id, 'cancelled')}
-            className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-2 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/30 ${
-              currentStatus === 'cancelled'
-                ? 'cursor-default border border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/25 dark:bg-rose-500/10 dark:text-rose-300'
-                : 'border border-[#D7E1EE] bg-white text-[#475569] hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 dark:border-[#2F4460] dark:bg-[#111C2F] dark:text-[#C3D1E2] dark:hover:border-rose-500/25 dark:hover:bg-rose-500/10 dark:hover:text-rose-300 cursor-pointer'
-            }`}
-            title={currentStatus === 'cancelled' ? 'Current status: Cancelled' : 'Mark as Cancelled'}
-          >
-            <XCircle className="h-3.5 w-3.5 shrink-0" />
-            <span>Cancel</span>
-          </button>
+          {/* Preparing Button (only for Pending orders) */}
+          {currentStatus === 'pending' && (
+            <button
+              type="button"
+              onClick={() => updateOrderStatus(order.id, 'preparing')}
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-2 text-[11px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 hover:border-blue-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 dark:border-blue-500/25 dark:bg-blue-500/10 dark:text-blue-300 dark:hover:bg-blue-500/15 cursor-pointer"
+              title="Mark as Preparing"
+            >
+              <ChefHat className="h-3.5 w-3.5 shrink-0" />
+              <span>Preparing</span>
+            </button>
+          )}
+
+          {/* Cancel Button (hidden on Pending cards; preserved elsewhere) */}
+          {currentStatus !== 'pending' && (
+            <button
+              type="button"
+              disabled={currentStatus === 'cancelled'}
+              onClick={() => updateOrderStatus(order.id, 'cancelled')}
+              className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-2 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/30 ${
+                currentStatus === 'cancelled'
+                  ? 'cursor-default border border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/25 dark:bg-rose-500/10 dark:text-rose-300'
+                  : 'border border-[#D7E1EE] bg-white text-[#475569] hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 dark:border-[#2F4460] dark:bg-[#111C2F] dark:text-[#C3D1E2] dark:hover:border-rose-500/25 dark:hover:bg-rose-500/10 dark:hover:text-rose-300 cursor-pointer'
+              }`}
+              title={currentStatus === 'cancelled' ? 'Current status: Cancelled' : 'Mark as Cancelled'}
+            >
+              <XCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>Cancel</span>
+            </button>
+          )}
 
           {/* Confirm Button */}
           <button

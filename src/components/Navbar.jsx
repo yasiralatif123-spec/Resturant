@@ -1,10 +1,11 @@
-﻿import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { NavLink } from 'react-router-dom';
 import {
   Package,
   Layers,
   Clock,
+  ChefHat,
   CheckCircle2,
   XCircle,
   RefreshCw,
@@ -15,14 +16,32 @@ import {
   FilePlus2,
   Files,
   X,
+  Bell,
+  BellOff,
+  LogOut,
 } from 'lucide-react';
 import { useOrders } from '../context/useOrders';
 import { useTheme } from '../context/useTheme';
 import { DocumentUploadModal } from './DocumentUploadModal';
+import { supabase } from '../supabaseClient';
 
 export function Navbar() {
-  const { counts, loading, fetchOrders, realtimeStatus } = useOrders();
+  const { counts, loading, fetchOrders, realtimeStatus, soundEnabled, toggleSound } = useOrders();
   const { theme, toggleTheme } = useTheme();
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) throw error;
+    } catch (err) {
+      console.error('Failed to sign out:', err);
+      window.alert(err?.message || 'Failed to sign out.');
+    } finally {
+      setLoggingOut(false);
+    }
+  };
   const [showUploadChooser, setShowUploadChooser] = useState(false);
   const [uploadMode, setUploadMode] = useState(null);
   const chooserDialogRef = useRef(null);
@@ -57,6 +76,17 @@ export function Navbar() {
         'border-[#3B82F6]/40 bg-[#1A2D47] text-white',
       badgeClasses:
         'bg-amber-400/10 text-amber-200 border border-amber-400/20',
+    },
+    {
+      to: '/preparing',
+      label: 'Preparing',
+      count: counts.preparing,
+      icon: ChefHat,
+      iconColor: 'text-blue-300',
+      activeClasses:
+        'border-[#3B82F6]/40 bg-[#1A2D47] text-white',
+      badgeClasses:
+        'bg-blue-400/10 text-blue-200 border border-blue-400/20',
     },
     {
       to: '/confirmed',
@@ -238,6 +268,20 @@ export function Navbar() {
             </button>
             <button
               type="button"
+              onClick={toggleSound}
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 cursor-pointer ${
+                soundEnabled
+                  ? 'border-[#3B82F6]/40 bg-[#1A3252] text-[#93C5FD]'
+                  : 'border-[#2A3F5F] bg-[#142944] text-slate-300 hover:bg-[#1A3252] hover:text-white'
+              }`}
+              title={soundEnabled ? 'Mute new order alerts' : 'Enable new order alerts'}
+              aria-label={soundEnabled ? 'Mute new order alerts' : 'Enable new order alerts'}
+              aria-pressed={soundEnabled}
+            >
+              {soundEnabled ? <Bell className="h-4 w-4" /> : <BellOff className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
               onClick={() => fetchOrders()}
               disabled={loading}
               className="inline-flex h-9 items-center gap-2 rounded-md border border-[#2A3F5F] bg-[#142944] px-3 text-xs font-medium text-slate-200 transition-colors hover:bg-[#1A3252] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 disabled:cursor-not-allowed disabled:opacity-70 cursor-pointer"
@@ -245,6 +289,16 @@ export function Navbar() {
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-[#60A5FA]' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={loggingOut}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#2A3F5F] bg-[#142944] text-slate-300 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 disabled:cursor-not-allowed disabled:opacity-70 cursor-pointer"
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              <LogOut className="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -333,6 +387,7 @@ export function Navbar() {
             })}
           </nav>
 
+
           {/* Desktop bottom actions */}
           <div className="mt-auto hidden pt-6 lg:block">
             <div className="space-y-3 border-t border-[#1D2F4A] pt-4">
@@ -358,6 +413,20 @@ export function Navbar() {
                 </button>
                 <button
                   type="button"
+                  onClick={toggleSound}
+                  className={`inline-flex h-10 w-10 items-center justify-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 cursor-pointer ${
+                    soundEnabled
+                      ? 'border-[#3B82F6]/40 bg-[#1A3252] text-[#93C5FD]'
+                      : 'border-[#2A3F5F] bg-[#142944] text-slate-200 hover:bg-[#1A3252] hover:text-white'
+                  }`}
+                  title={soundEnabled ? 'Mute new order alerts' : 'Enable new order alerts'}
+                  aria-label={soundEnabled ? 'Mute new order alerts' : 'Enable new order alerts'}
+                  aria-pressed={soundEnabled}
+                >
+                  {soundEnabled ? <Bell className="h-4 w-4" /> : <BellOff className="h-4 w-4" />}
+                </button>
+                <button
+                  type="button"
                   onClick={() => fetchOrders()}
                   disabled={loading}
                   className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[#2A3F5F] bg-[#142944] text-slate-200 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 disabled:cursor-not-allowed disabled:opacity-70 cursor-pointer"
@@ -365,6 +434,16 @@ export function Navbar() {
                   aria-label="Refresh orders"
                 >
                   <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-[#60A5FA]' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  disabled={loggingOut}
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[#2A3F5F] bg-[#142944] text-slate-200 transition-colors hover:bg-[#1A3252] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/60 disabled:cursor-not-allowed disabled:opacity-70 cursor-pointer"
+                  title="Sign out"
+                  aria-label="Sign out"
+                >
+                  <LogOut className="h-4 w-4" />
                 </button>
               </div>
               <div className="flex items-center gap-2 px-1 text-[11px] text-slate-400">
